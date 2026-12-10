@@ -1,0 +1,92 @@
+schema: spec-driven
+
+# openspec-kit 汎用設定（`develop` は install.ps1 / install.sh で置換。詳細規約の正本は AGENTS.md / skills）
+githubCopilot:
+  cloudAgent: false
+
+reviews:
+  required_phases: [propose, apply]
+  max_review_cycles: 3
+  levels:
+    L1: "軽微変更（typo・設定・局所修正）: skip_specs可、Proposeはse-reviewerのみ可"
+    L2: "通常変更（機能追加・仕様変更・通常バグ）: 全成果物＋test_plan.md必須、完全分業"
+    L3: "大規模変更（アーキテクチャ・破壊的・DB変更）: L2＋移行/ロールバック計画、Apply中もse-reviewer必須"
+  roles:
+    - name: qa-tester
+      file: "openspec/agents/qa-tester.md"
+      perspective: "test_plan.md・先行Redテスト・結合/E2E実装（本実装編集禁止）"
+      phases: [propose, apply]
+    - name: pg-implementer
+      file: "openspec/agents/pg-implementer.md"
+      perspective: "Redテスト非改ざんでGreen実装・Refactor（skip化・ハリボテ禁止）"
+      phases: [apply]
+    - name: user-reviewer
+      file: "openspec/agents/user-reviewer.md"
+      perspective: "ブラインド仕様比較・Zero-State/Error-State・Why欠落の批判的レビュー"
+      phases: [propose]
+    - name: se-reviewer
+      file: "openspec/agents/se-reviewer.md"
+      perspective: "故障シミュレーション・状態不整合・Apply完了時Verify（SSoT整合・ロールバック）"
+      phases: [propose, apply]
+    - name: pg-reviewer
+      file: "openspec/agents/pg-reviewer.md"
+      perspective: "暗黙の仮定・例外握りつぶし告発・30%コード削減リファクタ提案"
+      phases: [apply]
+    - name: qa-reviewer
+      file: "openspec/agents/qa-reviewer.md"
+      perspective: "破壊テスト作成・実行（Adversarial QA）・トートロジーと甘いアサーション告発"
+      phases: [apply]
+
+  gate_script: "openspec/scripts/verify-gate.ps1"
+  skills:
+    propose: ".agents/skills/sdd-propose/SKILL.md"
+    apply: ".agents/skills/sdd-apply/SKILL.md"
+    archive: ".agents/skills/sdd-archive/SKILL.md"
+
+  templates:
+    review_record: "openspec/templates/review_record.md"
+    test_plan: "openspec/templates/test_plan.md"
+    handover: "openspec/templates/handover.md"
+    pr_body: "openspec/templates/pr_body.md"
+    verify_fallback: ".agents/skills/sdd-apply/references/verify-fallback.md"
+    checklist:
+      propose: "openspec/templates/checklist_propose.md"
+      apply_impl: "openspec/templates/checklist_apply_impl.md"
+      apply_test: "openspec/templates/checklist_apply_test.md"
+
+context: |
+  Language: Japanese
+  All artifacts must be written in Japanese.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  # プロジェクト固有コンテキスト
+  - 開発手法: OpenSpec SDD × TDD（詳細規約は AGENTS.md と各 sdd-* スキルを参照）
+  - ベースブランチ: develop
+  - 技術スタック: TODO（例: TypeScript + React, Python + FastAPI, Playwright 等）
+  - TDD網羅基準: C0 全体80%+/差分90%+、C1 全体80%+/差分85%+、C2 100%、Scenario 100%、外部I/O以外のモックとテスト改ざん禁止
+  - フェーズゲート: 各移行時は verify-gate.ps1 -Gate <pre-propose|propose|apply|archive> の PASSED を必須とする
+
+rules:
+  proposal:
+    - "開始直前に Gate 0（develop 最新化・トピックブランチ作成・verify-gate.ps1 -Gate pre-propose）を実施する"
+    - "規模レベル（L1/L2/L3）・変更種別（feat/fix/refactor）・What & Why・Non-goals・受け入れ基準（Given/When/Then）を明記する"
+    - "user-reviewer / se-reviewer は各自の担当セクションのみレビューし、verify-gate.ps1 -Gate propose 通過後に合意する"
+  specs:
+    - "外部観測可能な振る舞いと既存仕様（openspec/specs/）との無矛盾性を保ち、全要件に検証可能な Scenario を付与する"
+  design:
+    - "責務分離・データフロー・I/F・エラー方針を記述し、L2/L3 は軽量 test_plan.md（C0/C1/C2目標・トレーサビリティ・C2表）を作成する"
+    - "UI変更時は単一ファイル mockup.html で初期/空/正常/エラー状態を検証可能にする"
+  tasks:
+    - "機能グループ単位（## 1. ...）に分け、各グループに「qa-tester Red → pg-implementer Green/Refactor → PG/QAレビュー → Gate 2」を配置する"
+    - "fix は最初のタスクを Root Cause 特定＋再現 Red テストとし、最終段に DoD一括実行と se-reviewer Verify を置く"
+
+operations:
+  apply:
+    guidance:
+      - "グループ単位で Red → Green → Refactor → 担当限定レビュー（Cycle 2+ は NG ロール×差分のみ）を回し、Gate 2 通過後に [x] 更新・commit する"
+      - "完了時は全テスト/カバレッジ出力（DoD）後に se-reviewer 1体で Apply Verify（公式 openspec-verify-change または verify-fallback.md）を実施し、UAT へ進む"
+      - "既存テスト改ざん・skip 化・TODO 残し・空 catch 禁止。保留指摘には [HOLD-01] 連番タグを付与する"
+  archive:
+    guidance:
+      - "UAT 承認後、handover.md（UAT承認記録・テスト結果・[HOLD-01] 保留転記）を作成し、verify-gate.ps1 -Gate archive を実行する"
+      - "LLM サブエージェントは起動せず、PASSED 確認後に openspec archive → commit → push → gh pr create --base develop を実行する（マージは人間承認後）"
