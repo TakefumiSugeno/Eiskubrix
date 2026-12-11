@@ -2,9 +2,9 @@
 
 ## 1. Electron + ClojureScript + DataScript 基盤とテスト検証
 
-- [ ] 1.1 `package.json`（`electron`, `shadow-cljs`, `replicant`, `datascript`, `malli`, `tailwindcss`, `@tailwindcss/cli`, `playwright`, `c8`）・`shadow-cljs.edn`・`src/preload/index.cjs`（`sandbox: true` 互換）・最小 Electron ブート・フォーマット/静的解析スクリプトを整備し `AGENTS.md` を更新、`pnpm run build`・`pnpm run lint` がエラーゼロで通ることを検証する
-- [ ] 1.2 サンプル CLJS + `src/preload/index.cjs` に対し、`cljs.test`（カスタム JUnit XML レポータ付）+ `c8` による C0/C1 カバレッジ算出と `verify-gate.ps1` 互換 JUnit XML（`tests >= 1, failures = 0`）の `test/TestResults/` 出力、および Playwright `_electron.launch` スモーク（実 `contextBridge` 疎通＋ビルド済み Tailwind CSS 適用）が通ることを検証する
-- [ ] 1.3 Group 1 の `pg-reviewer` / `qa-reviewer`（および L3 `se-reviewer` 設計確認）と Gate 2 を通過しコミットする
+- [x] 1.1 `package.json`（`electron`, `shadow-cljs`, `replicant`, `datascript`, `malli`, `tailwindcss`, `@tailwindcss/cli`, `playwright`, `c8`）・`shadow-cljs.edn`・`src/preload/index.cjs`（`sandbox: true` 互換）・最小 Electron ブート・フォーマット/静的解析スクリプトを整備し `AGENTS.md` を更新、`pnpm run build`・`pnpm run lint` がエラーゼロで通ることを検証する
+- [x] 1.2 サンプル CLJS + `src/preload/index.cjs` に対し、`cljs.test`（カスタム JUnit XML レポータ付）+ `c8` による C0/C1 カバレッジ算出と `verify-gate.ps1` 互換 JUnit XML（`tests >= 1, failures = 0`）の `test/TestResults/` 出力、および Playwright `_electron.launch` スモーク（実 `contextBridge` 疎通＋ビルド済み Tailwind CSS 適用）が通ることを検証する
+- [x] 1.3 Group 1 の `pg-reviewer` / `qa-reviewer`（および L3 `se-reviewer` 設計確認）と Gate 2 を通過しコミットする
 
 ## 2. DataScript 軽量 DB・Malli スキーマ・純粋ドメイン層
 

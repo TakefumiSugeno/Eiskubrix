@@ -2,23 +2,28 @@
 
 ## プロジェクト概要
 
-<!-- TODO: プロジェクトの目的・構成を記入する -->
+**Eiskubrix** は、アイゼンハウアーマトリックスにユーザー設定可能な第 3 の独自指標を加えた「3D アイゼンハウアーマトリックス」を特徴とする Electron デスクトップ向けタスク管理アプリです。
+
+- **技術スタック**: Electron + ClojureScript (`shadow-cljs`) + Replicant（React 非依存 UI）+ DataScript（軽量不変 Datalog DB）+ Malli + Tailwind CSS v4
+- **永続化**: オフライン完結のローカル EDN スナップショット（`userData/eiskubrix-data.edn`）
+- **テスト基盤**: `cljs.test`（JUnit XML 出力）+ `c8`（C0/C1 カバレッジ）+ `node --test`（Preload）+ Playwright（Electron E2E）
 
 ## プロジェクト固有ルール
 
-### 自動フォーマット
+### 自動フォーマット・静的解析
 
-<!-- TODO: プロジェクトに合わせて編集する -->
-
-| ファイル種別               | 対象                   | ツール   | コマンド                                      |
-| -------------------------- | ---------------------- | -------- | --------------------------------------------- |
-| Markdown / OpenSpec 成果物 | `**/*.md`              | Prettier | `npx prettier --write "**/*.md"`              |
-| JSON / YAML                | `**/*.{json,yaml,yml}` | Prettier | `npx prettier --write "**/*.{json,yaml,yml}"` |
-| ソースコード               | TODO                   | TODO     | TODO                                          |
+| ファイル種別                  | 対象                                                                 | ツール                    | コマンド                                    |
+| ----------------------------- | -------------------------------------------------------------------- | ------------------------- | ------------------------------------------- |
+| Markdown / JSON / YAML / Web  | `**/*.{md,json,yaml,yml,cjs,mjs,css,html}`（`.prettierignore` 除く） | Prettier                  | `pnpm run format` / `pnpm run format:check` |
+| ClojureScript / JS 構文・警告 | `src/**/*.cljs`, `test/**/*.cljs`, `*.{cjs,mjs,js}`                  | `shadow-cljs` + `node -c` | `pnpm run lint`                             |
 
 ### 実装ガイドライン
 
-<!-- TODO: 言語・フレームワーク固有の規約、エラーハンドリング方式、コメント形式、環境変数の扱い等 -->
+- **EDN パーサ**: ClojureScript 標準の安全な `cljs.edn/read-string` を使用し、`cljs.reader/read-string`（任意タグ評価リスク）および JVM 専用 `clojure.edn` は使用しない。
+- **エラーハンドリング**: 純粋ドメイン層は `{:ok value}` / `{:error {:code ... :message ... :field ...}}` の明示的 Result マップを返し、例外の握りつぶし・空 `catch` を禁止する。Main プロセスの I/O・IPC 異常時は `console.error`（`stderr`）へ構造化 JSON 診断ログを出力する。
+- **Preload / セキュリティ**: `BrowserWindow` は `sandbox: true, contextIsolation: true, nodeIntegration: false` を維持し、Preload は純粋 `electron` モジュールのみの `src/preload/index.cjs` とする。
+- **Tailwind CSS v4**: 動的クラス文字列結合（例: `(str "bg-" color)`）はパージ漏れを防ぐため禁止し、静的クラスリテラル＋可変色のみインライン `:style` を使用する。
+- **環境変数**: `EISKUBRIX_DATA_DIR` が指定された場合は `app.getPath("userData")` の代わりに当該ディレクトリをデータ保存先として使用する（E2E/結合テスト分離用）。
 
 ---
 
@@ -43,7 +48,7 @@
 | `openspec/templates/`              | `test_plan.md`, `review_record.md`, `checklist_*.md`, `handover.md`, `pr_body.md`            |
 | `openspec/scripts/verify-gate.ps1` | フェーズゲート機械検証（Bash 版: `verify-gate.sh`）                                          |
 | `.agents/skills/sdd-*/SKILL.md`    | SDD 実行スキル（`sdd-propose`, `sdd-apply`, `sdd-archive`）                                  |
-| `test/TestResults/`                 | テストエビデンス・カバレッジ出力先（Git 管理外）                                             |
+| `test/TestResults/`                | テストエビデンス・カバレッジ出力先（Git 管理外）                                             |
 
 ### 適用規模レベル（L1 / L2 / L3）
 
@@ -78,7 +83,7 @@
 
 | ゲート     | 実行タイミング              | コマンド（`-Gate`）                             | 主な通過条件                                                                           |
 | ---------- | --------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| **Gate 0** | `openspec new change` 直前  | `verify-gate.ps1 -Gate pre-propose`             | 未コミット変更退避済み、最新 `develop` から切ったトピックブランチ上            |
+| **Gate 0** | `openspec new change` 直前  | `verify-gate.ps1 -Gate pre-propose`             | 未コミット変更退避済み、最新 `develop` から切ったトピックブランチ上                    |
 | **Gate 1** | Propose 合意・commit 前     | `verify-gate.ps1 -Gate propose -ChangeName <n>` | 必須成果物完備、ロール別最新 `LGTM: true`、保留タグ `[HOLD-01]` 整合                   |
 | **Gate 2** | Apply グループ `[x]` 更新前 | `verify-gate.ps1 -Gate apply -ChangeName <n>`   | フォーマット/解析エラー 0、全テスト Pass、C0/C1/C2 達成、skip 0、最新 `LGTM: true`     |
 | **Gate 3** | `openspec archive` 実行前   | `verify-gate.ps1 -Gate archive -ChangeName <n>` | 全タスク `[x]`、`apply-verify` `LGTM: true`、`handover.md` UAT 承認・保留転記、鮮度 OK |

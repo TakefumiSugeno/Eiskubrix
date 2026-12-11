@@ -659,3 +659,518 @@
 - **保留指摘（申し送り）**: [HOLD-01] Post-MVP 運用硬化項目（ファイルログローテーション・二重起動排他ロック・ウィンドウ終了時確認ダイアログ・5.5s 遅延ゾンビ I/O テスト）
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 1 検証・Propose 合意へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-1 (pg)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 (Electron + CLJS + DataScript 基盤)
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `package.json`, `shadow-cljs.edn`, `playwright.config.mjs`, `.gitignore`, `.prettierignore`, `AGENTS.md`, `scripts/*`, `src/preload/index.cjs`, `src/main/eiskubrix/main/core.cljs`, `src/renderer/eiskubrix/renderer/core.cljs`, `src/renderer/index.html`, `src/renderer/styles/app.css`, `src/shared/eiskubrix/shared/smoke.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2-1 & §2-2）: 暗黙の前提・例外握りつぶしの告発
+
+- **確認内容・回答**:
+  (1) `scripts/lint.mjs` L37 が `compile renderer` を実行し `build` の `release renderer` バンドルを dev ビルドで上書き破壊する。(2) `src/renderer/styles/app.css` L15-17 の `body` 生 CSS が `bg-obsidian` と重複し Tailwind v4 適用検証を形骸化している。(3) `main/core.cljs` の `.loadFile`/`.whenReady` に `.catch` ログがなく、`renderer/core.cljs` の `el`/`api`/`res`/`err` ガードが不足している。(4) `src/preload/index.cjs` L15 が Electron 下での `contextBridge` 不在をサイレントスキップする。(5) `AGENTS.md` と `.prettierignore`/`lint.mjs` の対象記述にズレがある。
+- **確認根拠**: `scripts/lint.mjs` L22-52, `src/renderer/styles/app.css` L15-17, `src/main/eiskubrix/main/core.cljs` L12-27, `src/renderer/eiskubrix/renderer/core.cljs` L10-18, `src/preload/index.cjs` L15-17, `AGENTS.md` L17-19
+
+### 設問2（§3-1 & §3-2）: 30%コード削減・過剰抽象化の告発
+
+- **確認内容・回答**:
+  `scripts/exec-all-tests.cjs`（8行）を `scripts/run-tests.mjs` の `--exec` モードへ統合し 2 ファイル→1 ファイル・約 40% 削減可能。`scripts/lint.mjs` の再帰 `walk` ヘルパーは `fs.readdirSync(..., {recursive: true})` で置換でき、`smoke.cljs` の `clamp-score` も `(-> v (max 0) (min 100))` で簡素化できる。
+- **確認根拠**: `scripts/run-tests.mjs` L1-37, `scripts/exec-all-tests.cjs` L1-8, `scripts/lint.mjs` L5-31, `src/shared/eiskubrix/shared/smoke.cljs` L3-11
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `scripts/lint.mjs` による `dist/renderer/js` dev 上書き破壊・`spawnSync.error` 未出力・`playwright.config.mjs` 漏れ
+
+- **内容**: `lint.mjs` が `release renderer` を dev `compile` で上書きし、`playwright.config.mjs` と `spawnSync.error` を検査していない。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `build -> lint -> test:e2e` の標準手順で本番相当バンドルが破損するのを防ぐため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘2: `src/renderer/styles/app.css` の `body` 生 CSS 重複による Tailwind 検証形骸化
+
+- **内容**: `body` の `background-color`/`color` 直書きを削除し Tailwind の `bg-obsidian text-zinc-50` のみで適用されるようにする。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Tailwind CSS v4 の `@theme`/`@source` 生成が実際に機能していることを E2E で確実に検証するため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘3: `main/core.cljs` および `renderer/core.cljs` の非同期エラー未捕捉・ガード不足
+
+- **内容**: Main 側に `.catch`＋構造化 `console.error` ログを追加し、Renderer 側で `el`/`api`/`res`/`err` を安全にガードする。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 起動失敗・IPC 異常時の未処理 Promise 拒否や二次例外クラッシュを防ぐため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘4: `src/preload/index.cjs` の `contextBridge` 不在時サイレントスキップ
+
+- **内容**: Electron 実行下（`process.versions.electron`）で `contextBridge` / `ipcRenderer` が不在なら明示的にエラーログ出力・送出する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: セキュリティ設定ミスによる無言の IPC 公開失敗を防ぐため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘5: テストランナー統合（コード削減）および `AGENTS.md` 対象記述整合
+
+- **内容**: `exec-all-tests.cjs` を `run-tests.mjs --exec` へ統合し動的テスト探索化、また `AGENTS.md` のフォーマット/リント対象範囲を実態と一致させる。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 冗長ファイルの削減とドキュメント整合性維持のため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-1 (se)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 (L3 基盤設計整合確認)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `design.md`, `package.json`, `shadow-cljs.edn`, `src/preload/index.cjs`, `src/main/eiskubrix/main/core.cljs`, `src/renderer/index.html`, `scripts/*`, `test/runner/eiskubrix/test_runner.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: セキュリティ境界・ビルド構成・カバレッジ/JUnit XML 整合確認
+
+- **確認内容・回答**:
+  `sandbox: true`・`.m2/repository` 隔離・`c8` ソースマップ解決は設計と整合している。一方で (1) `lint.mjs` による `dist/renderer/js` dev 上書き、(2) `preload.test.cjs` の JUnit XML 未出力と失敗時ショートサーキット、(3) `core.cljs` の `will-navigate`/`setWindowOpenHandler` 制限と CSP 補完、`test_runner.cljs` の制御文字・0 件ガード不足を検出した。
+- **確認根拠**: `scripts/lint.mjs` L37, `scripts/run-tests.mjs` L13, `scripts/exec-all-tests.cjs` L5-7, `src/main/eiskubrix/main/core.cljs` L5-17, `src/renderer/index.html` L6-9, `test/runner/eiskubrix/test_runner.cljs` L12-91
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `scripts/lint.mjs` によるリリースバンドル上書き破壊
+
+- **内容**: `lint.mjs` で `:renderer` を `release` 検証に統一する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: CSP 互換バンドルの破損防止と最適化警告検知のため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘2: `preload.test.cjs` の JUnit XML 出力欠落・スイート継続実行とカバレッジ母集団確認
+
+- **内容**: `node --test` の JUnit XML を `test/TestResults/node-junit.xml` へ出力し、CLJS テスト失敗時も全スイートを継続実行して終了コードを集約する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 全テストのエビデンス出力と欠落防止のため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘3: `core.cljs` ナビゲーション制限・CSP 補完・`test_runner.cljs` XML 制御文字/0件ガード
+
+- **内容**: `will-navigate` 拒否、`setWindowOpenHandler` 拒否、CSP `base-uri`/`form-action`/`object-src` 追加、XML 制御文字除去と 0 件テスト時 exit 1 を追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: Electron 多層防御と JUnit XML 堅牢性確保のため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘4: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+
+- **内容**: 現在はリポジトリルートからの開発・E2E 起動向け構成のため、将来の配布パッケージ（asar/インストーラ）作成時に `shadow-cljs release main`＋`dist/preload/` コピー構成へ移行する。
+- **重要度**: Minor
+- **対応方針**: 保留
+- **理由**: MVP Stage 1 はローカル開発・E2E 実行が対象であり配布パッケージ生成はスコープ外のため。
+- **対応コミット**: 将来パッケージ化フェーズへ申し送り（`handover.md` 転記対象）
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-1 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 (基盤スモーク・テスト基盤)
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/shared/eiskubrix/shared/smoke.cljs`, `src/preload/index.cjs`, `scripts/run-tests.mjs`, `scripts/lint.mjs`, `test/runner/eiskubrix/test_runner.cljs`, `test/unit/eiskubrix/smoke_test.cljs`, `test/unit/preload.test.cjs`, `test/e2e/smoke.spec.mjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: トートロジー・甘いアサーション・ミューテーション死角・フレーキー要因
+
+- **確認内容・回答**:
+  (1) `preload.test.cjs` L30 が `assert.ok(exposed.eiskubrixApi)` 止まりで公開 API 実メソッドと全 5 メソッドの引数ペイロードを検証しておらず、`Module._load` 書き換えに `try/finally`・`require.cache` クリアがない。(2) `smoke_test.cljs` に `-js/Infinity`, `nil`, `js/undefined`, `-0` 境界が欠落。(3) `smoke.spec.mjs` に一時 `--user-data-dir` 分離がない。
+- **確認根拠**: `test/unit/preload.test.cjs` L7-60, `test/unit/eiskubrix/smoke_test.cljs` L5-15, `test/e2e/smoke.spec.mjs` L5-7
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `src/preload/index.cjs` (`createApi`), `src/shared/eiskubrix/shared/smoke.cljs` (`clamp-score`), `test/runner/eiskubrix/test_runner.cljs` (`escape-xml`)
+- **破壊テストコード名**: 一時スクラッチ `adversarial_preload.test.cjs` / `adversarial_smoke.test.cjs`（実行後削除済み）
+- **実行コマンド**: `node ".../scratch/adversarial_preload.test.cjs"` / `node ".../scratch/adversarial_smoke.test.cjs"`
+- **実行判定**: バグ検出（Red / 落とせた）
+- **実行ログ要約**:
+
+```text
+C1/C2: createApi(null) / ipcRenderer undefined -> TypeError: Cannot read properties of null/undefined (reading 'invoke')
+smoke: clamp-score(-0) -> returned -0 instead of +0
+escape_xml: leaves XML 1.0 invalid control characters (\u0000, \u0007)
+test_runner: CLJS Tests: 2 tests (double-counted for 1 deftest)
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `src/preload/index.cjs` の `ipc` / `ipcRenderer` 引数ガード欠如（破壊テストでクラッシュ検出）
+
+- **内容**: `createApi(ipc)` で `ipc` / `ipc.invoke` を検証し不正引数時は即座に `TypeError` を明示送出、公開前にも `ipcRenderer` を検証する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 破壊テストで未ガードクラッシュを検出したため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘2: `test/unit/preload.test.cjs` の甘いアサーション・死にモック・`Module._load` 復元漏れ
+
+- **内容**: `try/finally`＋`require.cache` 隔離で `exposed.eiskubrixApi` の全 5 メソッドのチャネル・ペイロード双方を厳密検証し、`createApi(null)` 拒否テストも追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: ミューテーション死角とテスト間状態汚染を解消するため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘3: `test/runner/eiskubrix/test_runner.cljs` のテスト数二重カウント・`errors="0"` 固定・XML 制御文字未除去
+
+- **内容**: 重複 `:test` カウント除去、`:error` の `<error>` 出力と `errors` 属性計上、`escape-xml` の制御文字除去・`'` エスケープ、0 件ガードを追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 正確なテスト報告と `verify-gate.ps1` 互換 XML の堅牢性確保のため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+### 指摘4: `smoke_test.cljs` / `smoke.cljs` の `-js/Infinity`・`nil`・`-0` 境界および `smoke.spec.mjs` の `--user-data-dir` 分離
+
+- **内容**: `clamp-score` の `-0` 正規化、`smoke_test.cljs` の境界追加、`smoke.spec.mjs` の一時プロファイル分離を追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 境界網羅とテスト環境独立性を確保するため。
+- **対応コミット**: Group 1 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-2 (pg)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 Cycle 2
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `scripts/lint.mjs`, `src/renderer/styles/app.css`, `src/main/eiskubrix/main/core.cljs`, `src/renderer/eiskubrix/renderer/core.cljs`, `src/preload/index.cjs`, `scripts/run-tests.mjs`, `src/shared/eiskubrix/shared/smoke.cljs`, `AGENTS.md`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2 & §3）: Cycle 1 指摘 1〜6 の差分検証
+
+- **確認内容・回答**:
+  `lint.mjs` の `release renderer` 統一・`playwright.config.mjs` 検査・`spawnSync.error` 出力、`app.css` の重複色削除、`main/core.cljs`・`renderer/core.cljs` の非同期エラー/ガード追加、`index.cjs` の Electron 欠落エラー送出、`exec-all-tests.cjs` 廃止と `run-tests.mjs --exec` 統合、`AGENTS.md` 整合のすべてが解消されたことを確認した。
+- **確認根拠**: `scripts/lint.mjs` L5-46, `src/renderer/styles/app.css` L1-21, `src/main/eiskubrix/main/core.cljs` L5-40, `src/renderer/eiskubrix/renderer/core.cljs` L9-25, `src/preload/index.cjs` L5-45, `scripts/run-tests.mjs` L1-66, `AGENTS.md` L17-18
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜6 の全件解消を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 他ロール承認後に Gate 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-2 (se)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 Cycle 2 (L3 設計整合)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `scripts/lint.mjs`, `scripts/run-tests.mjs`, `src/main/eiskubrix/main/core.cljs`, `src/renderer/index.html`, `src/preload/index.cjs`, `test/runner/eiskubrix/test_runner.cljs`, `test/TestResults/node-junit.xml`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: Cycle 1 指摘解消確認および `node-junit.xml` Gate 3 互換性検証
+
+- **確認内容・回答**:
+  Cycle 1 指摘 1・3 は解消確認済み。新設した `test/TestResults/node-junit.xml` は Node 標準レポータの仕様により `<testsuite tests="...">` 属性を出力せず、`verify-gate.ps1` L842-875 で総数 0 件 FAIL となる問題を検出した。また `run-tests.mjs` に未ロードソースファイル検出ガード・`c8` `res.error` 出力・`--exec` 時 `mkdirSync` の追加が必要。
+- **確認根拠**: `scripts/run-tests.mjs` L5-66, `test/TestResults/node-junit.xml` L1-14, `openspec/scripts/verify-gate.ps1` L842-875
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `test/TestResults/node-junit.xml` の `tests` 属性欠落による `verify-gate.ps1` 非互換
+
+- **内容**: `scripts/run-tests.mjs` で Node JUnit XML を `<testsuite name="eiskubrix-node" tests="..." failures="..." errors="..." skipped="...">` 形式へ正規化する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: Gate 3 通過阻止バグのため。
+- **対応コミット**: Group 1 Cycle 3 修正で対応
+
+### 指摘2: `scripts/run-tests.mjs` の未ロードソースファイル検出ガード・`res.error` 出力・`--exec` 単独実行時 `mkdirSync`
+
+- **内容**: `lcov.info` と対象 `src/` ファイル一覧の突合ガード、`res.error` ログ出力、`--exec` 先頭の `mkdirSync` を追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: Group 2 以降の未テストファイル計測漏れを防ぐため。
+- **対応コミット**: Group 1 Cycle 3 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+- **解消済み保留タグ**: なし
+- **次のアクション**: Cycle 3 再レビュー（se-reviewer）
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-2 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 Cycle 2
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/preload/index.cjs`, `src/shared/eiskubrix/shared/smoke.cljs`, `scripts/run-tests.mjs`, `playwright.config.mjs`, `test/unit/preload.test.cjs`, `test/unit/eiskubrix/smoke_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 1 解消確認および XML / `playwright.config.mjs` / `assertPlainObject` 検証
+
+- **確認内容・回答**:
+  Cycle 1 指摘（`preload.test.cjs` の 5 メソッド検証・`Module._load` 復元、`smoke_test.cljs` 境界、`test_runner.cljs` 二重カウント・XML 制御文字、`smoke.spec.mjs` 分離）は解消。一方、(1) `node-junit.xml` の `tests` 属性欠落、(2) `playwright.config.mjs` の `outputDir` 未設定による `test-results/` 生成（`verify-gate.ps1` の優先探索誤解決）、(3) `assertPlainObject` の `Date`/`Map` 通過と `undefined` 分岐未テストを検出した。
+- **確認根拠**: `scripts/run-tests.mjs` L25-38, `playwright.config.mjs` L3-11, `src/preload/index.cjs` L5-13, `test/unit/preload.test.cjs` L79-90
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `src/preload/index.cjs` (`assertPlainObject`), `verify-gate.ps1` XML 互換
+- **破壊テストコード名**: 一時スクラッチ `re_adversarial.test.cjs`（実行後削除済み）
+- **実行コマンド**: `node ".../scratch/re_adversarial.test.cjs"`, `verify-gate.ps1 -Gate archive -EvidenceDir test/TestResults -SkipGitCheck`
+- **実行判定**: バグ検出（Red / 落とせた）
+- **実行ログ要約**:
+
+```text
+PASS: C1-C4, C6, clamp-score 全13ケース, escape_xml
+FAIL: C5: saveWorkspace(new Date()) / new Map() passes assertPlainObject
+FAIL: verify-gate.ps1 -> node-junit.xml テスト総数0件 / test-results 優先探索誤解決
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `test/TestResults/node-junit.xml` の `verify-gate.ps1` 非互換
+
+- **内容**: `scripts/run-tests.mjs` で `<testsuite tests="..." failures="..." errors="..." skipped="...">` 属性を付与して正規化する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Task 1.2 の `verify-gate.ps1` 互換 JUnit XML 要件を満たすため。
+- **対応コミット**: Group 1 Cycle 3 修正で対応
+
+### 指摘2: `playwright.config.mjs` の `outputDir` 未設定による `test-results/` 誤解決
+
+- **内容**: `outputDir: "test/TestResults/playwright-artifacts"` を設定しルート `test-results/` を削除する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `verify-gate.ps1` の既定エビデンス解決先が `test/TestResults` を正しく指すようにするため。
+- **対応コミット**: Group 1 Cycle 3 修正で対応
+
+### 指摘3: `src/preload/index.cjs` の `assertPlainObject` 厳格化と `undefined` 正規化テスト追加
+
+- **内容**: `Object.getPrototypeOf(payload)` が `Object.prototype` または `null` であることを検証し、`Date`/`Map` を拒否する。`preload.test.cjs` に `undefined` 正規化・`Date`/`Map` 拒否テストを追加し分岐 100% とする。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 破壊テスト C5 解消と分岐カバレッジ 100% 達成のため。
+- **対応コミット**: Group 1 Cycle 3 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Cycle 3 再レビュー（qa-reviewer）
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-3 (se)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 Cycle 3 (L3 設計整合)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `scripts/run-tests.mjs`, `playwright.config.mjs`, `src/preload/index.cjs`, `test/unit/preload.test.cjs`, `test/TestResults/{node,cljs,e2e}-junit.xml`, `test/TestResults/coverage/lcov.info`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: Cycle 2 指摘 1・2（JUnit XML 互換性・未ロードソース検出・エラー伝搬）の解消確認
+
+- **確認内容・回答**:
+  `normalizeNodeJunit` により `node-junit.xml` が `<testsuite name="eiskubrix-node" tests="4" failures="0" errors="0" skipped="0">` 形式へ正規化され、3 XML ファイルすべてが `verify-gate.ps1` 互換であることを確認した。`checkAllSourcesCoveredInLcov()`、`outputDir` 分離、`res.error` 出力、`assertPlainObject` 厳格化により Group 1 基盤全体が `design.md` と完全整合した。
+- **確認根拠**: `scripts/run-tests.mjs` L8-151, `playwright.config.mjs` L5, `src/preload/index.cjs` L5-17, `test/TestResults/{node,cljs,e2e}-junit.xml`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1〜2 指摘全件解消を確認済み。`[HOLD-02]` は継続保留申し送り）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-1 / cycle-3 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 1 Cycle 3
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/preload/index.cjs`, `src/shared/eiskubrix/shared/smoke.cljs`, `scripts/run-tests.mjs`, `playwright.config.mjs`, `test/unit/preload.test.cjs`, `test/unit/eiskubrix/smoke_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 2 指摘 1〜3 の解消確認
+
+- **確認内容・回答**:
+  `node-junit.xml` 正規化、`playwright.config.mjs` の `outputDir` 分離、`assertPlainObject` のプロトタイプ検査と `undefined` 正規化テスト追加を確認。全ファイル C0 100% / C1 100%、`verify-gate.ps1` で 3 XML すべて PASS。
+- **確認根拠**: `scripts/run-tests.mjs` L8-67, `playwright.config.mjs` L5, `src/preload/index.cjs` L5-17, `test/unit/preload.test.cjs` L87-113
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `src/preload/index.cjs` (`createApi`, `assertPlainObject`), `src/shared/eiskubrix/shared/smoke.cljs` (`clamp-score`), `test/runner/eiskubrix/test_runner.cljs` (`escape-xml`)
+- **破壊テストコード名**: 一時スクラッチ `re_adversarial_c3.test.cjs`（実行後削除済み）
+- **実行コマンド**: `node ".../scratch/re_adversarial_c3.test.cjs"`, `pnpm run lint`, `pnpm test`
+- **実行判定**: 堅牢性確認（Green / 落とせず）
+- **実行ログ要約**:
+
+```text
+PASS: createApi / assertPlainObject (all 14 invalid non-plain payloads rejected, undefined & null-proto safe)
+PASS: clamp-score (all 13 adversarial inputs), escape_xml (invalid XML chars stripped)
+All files: 100% Stmts | 100% Branch | 100% Funcs | 100% Lines
+```
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1〜2 の全指摘解消・破壊テスト堅牢性確認・C0/C1 100%・`verify-gate.ps1` 互換 XML 3 件確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 2 へ

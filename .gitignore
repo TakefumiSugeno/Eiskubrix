@@ -1,2 +1,12 @@
 # Test evidence & coverage (openspec-kit)
 test/TestResults/
+test-results/
+playwright-report/
+
+# Dependencies & build outputs
+node_modules/
+dist/
+.shadow-cljs/
+.cpcache/
+.m2/
+*.log
