@@ -1174,3 +1174,394 @@ All files: 100% Stmts | 100% Branch | 100% Funcs | 100% Lines
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過・コミット後、Group 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-1 (pg)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 (DataScript・Malli・純粋ドメイン層)
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/shared/eiskubrix/shared/{schema,db,codec,domain}.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2 & §3）: 暗黙の前提・フォールバック・30%削減リファクタ案
+
+- **確認内容・回答**:
+  (1) `domain/unassign-label` の `label-id` 不在時 DataScript `entid_strict` 未捕捉例外、(2) `place-visible-task` の同列移動重複・`move-task`/`reorder-columns` の非整数 `target-index` クラッシュ、(3) `update-task`/`update-column` の `nil` パッチによる既定値破壊上書き、(4) `codec/parse-edn` の末尾ゴミ黙殺、(5) `create-*` の ID 重複サイレント Upsert と `validate-snapshot` の重複名未検証、(6) `matches-task-filter?` の `nil`/非文字列クラッシュを検出。また `domain.cljs` の逆参照 `tasks-in-column`・列/ラベル CRUD 共通化・重複 `get-*`/`err` 削減による約 25〜30% 簡素化案を提示。
+- **確認根拠**: `domain.cljs` L9-376, `codec.cljs` L13-25, `db.cljs` L32-230, `schema.cljs` L69-257
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `domain/unassign-label` の不在 `label-id` 未検証による未捕捉例外クラッシュ
+
+- **内容**: `db/get-label` 不在時に `:E_LABEL_NOT_FOUND` を返さず DataScript `entid_strict` でクラッシュする。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 純粋ドメイン層の Result 契約違反のため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+### 指摘2: `place-visible-task` / `move-task` / `reorder-columns` の重複・位置破損・型ガード欠如
+
+- **内容**: 同列移動時の `visible-ids` 非包含重複、非 Set `visible-ids` の無言フォールバック、非整数 `target-index` のクラッシュを修正する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: DB の `position` 連続性不変条件破壊を防ぐため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+### 指摘3: `update-task` / `update-column` の `nil` パッチによる既定値破壊上書き
+
+- **内容**: `:due-date nil` 以外の必須項目への明示 `nil` を `:E_VALIDATION_FAILED` で拒否する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 不正入力時に既存状態を不変に保つ仕様契約のため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+### 指摘4: `codec/parse-edn` 末尾破損データ黙殺・`create-*` ID 重複 Upsert・`matches-task-filter?` 非文字列/nil クラッシュ・コード簡素化
+
+- **内容**: `string-push-back-reader` + EOF 検証、ID 重複/空 ID 拒否、スナップショット名重複検査、フィルタ型ガード、`domain.cljs` の重複削減リファクタを実施する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 堅牢性確保とコード簡素化のため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-1 (se)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 (L3 DataScript/EDN 設計整合確認)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `design.md`, `src/shared/eiskubrix/shared/{schema,db,codec,domain}.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: DataScript 参照整合・`cljs.tools.reader.edn/read-string`・状態不整合シミュレーション
+
+- **確認内容・回答**:
+  `cljs.tools.reader.edn/read-string`（`{:readers {} :default nil}`）と DataScript `:db.fn/retractEntity` 設計は整合。一方で (1) `domain/unassign-label` 不在 `label-id` 時の DataScript 例外クラッシュ、(2) `move-task` の `visible-ids` 非包含時 `position` 破壊、(3) `codec/parse-edn` 末尾ゴミ素通り、(4) `update-*` の `nil` パッチ上書き、(5) `tasks.md`/`shared_codec_test.cljs` の旧 `cljs.edn` 表記残存を検出。
+- **確認根拠**: `domain.cljs` L85-376, `codec.cljs` L13-25, `tasks.md` L11/L17
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `unassign-label` 例外クラッシュ・`move-task` 位置破壊・`parse-edn` EOF 検証・`update-*` `nil` ガード・`tasks.md` 旧表記
+
+- **内容**: 上記 4 件の実装バグ修正および `tasks.md` / テスト内の `cljs.edn` → `cljs.tools.reader.edn/read-string` 表記統一。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: DataScript lookup-ref 例外防止・不変条件保護・設計整合のため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-1 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 (DataScript・Malli・純粋ドメイン層)
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/shared/eiskubrix/shared/{schema,db,codec,domain}.cljs`, `test/unit/eiskubrix/shared_{codec,domain}_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: テスト品質・甘いアサーション・ミューテーション死角
+
+- **確認内容・回答**:
+  `shared_codec_test.cljs` L137/171/174/177 の曖昧なエラーコード集合チェック、L50 の `some?` 止まり、および `update-task` の `:due-date` クリア・ラベル解除、`kanban-columns-with-tasks` フィルタ付き 2-arity、`schema.cljs` 未カバー分岐、`opts` 省略パス、`:visible-task-ids` エッジケースのテスト死角を検出した。
+- **確認根拠**: `shared_codec_test.cljs` L50, L108-179, `shared_domain_test.cljs` L110-460, `lcov.info` L70/L92
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `codec/parse-edn`, `domain/{create-task,update-task,move-task,reorder-columns,update-column}`, `db/matches-task-filter?`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_group2.mjs` / `adversarial_group2_part2.mjs`（実行後削除済み）
+- **実行コマンド**: `node ".../scratch/adversarial_group2.mjs"`, `node ".../scratch/adversarial_group2_part2.mjs"`
+- **実行判定**: バグ検出（Red / 落とせた）
+- **実行ログ要約**:
+
+```text
+FAIL A2/A3: parse-edn accepted trailing garbage / multiple forms
+FAIL A9/B1: move-task same-col with :visible-task-ids missing task-id corrupted position continuity
+FAIL A12/B2: move-task / reorder-columns with nil/1.5/NaN target-index threw uncaught assert error
+FAIL A13/B3: update-task {:urgency nil} / update-column {:is-done nil} silently reset fields
+FAIL A16: create-task duplicate :id silently upserted and corrupted positions
+FAIL A18/A20: matches-task-filter? with {:keyword 123} / nil :description threw TypeError
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: 破壊テストで検出された 6 件の実装バグおよび単体テストの死角・甘いアサーション補強
+
+- **内容**: `place-visible-task` 位置破壊、`update-*` `nil` パッチ上書き、`move-task`/`reorder-columns` 非整数 `target-index` クラッシュ、`matches-task-filter?` 非文字列/`nil` クラッシュ、`parse-edn` 末尾ゴミ/複数フォーム素通り、`create-*` 重複 ID 上書きを修正し、テストの甘いアサーション・ミューテーション死角（`retract-due`, `retract-lbls`, `kanban-columns-with-tasks` 2-arity 等）を補強する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 破壊テストで DB 不変条件破壊および未捕捉例外を再現したため。
+- **対応コミット**: Group 2 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: `qa-tester` による回帰・死角補完テスト追加 → `pg-implementer` による修正＆簡素化リファクタ → Cycle 2 再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-2 (se)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 Cycle 2 (L3 設計整合)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `src/shared/eiskubrix/shared/{domain,codec,schema,db}.cljs`, `tasks.md`, `test/unit/eiskubrix/shared_{codec,domain}_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: Cycle 1 指摘 1〜5 の修正差分検証
+
+- **確認内容・回答**:
+  `unassign-label` の `resolve-task-and-label` 事前検証・noop 返却、`place-visible-task` の `others` ベース再配置・非整数/非 Set 拒否、`codec/parse-edn` の `string-push-back-reader`＋`::eof` 検証、`update-*` の明示 `nil` パッチ拒否、および `tasks.md`/テストの `cljs.tools.reader.edn` 表記統一のすべてが解消されたことを確認した。
+- **確認根拠**: `domain.cljs` L9-363, `codec.cljs` L1-45, `schema.cljs` L120-283, `db.cljs` L36-206, `tasks.md` L11/L17
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜5 の全件解消を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 他ロール承認後に Gate 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-2 (pg)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 Cycle 2
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/shared/eiskubrix/shared/{schema,db,codec,domain}.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2 & §3）: Cycle 1 指摘 1〜7 の修正差分およびリファクタ検証
+
+- **確認内容・回答**:
+  暗黙の前提・サイレントフォールバック・重複実装（`tasks-in-column` 逆参照化、`place-visible-task` 11 行化、`schema/err` 共用、重複 `db/get-*` 排除）のすべてが解消されたことを確認した。
+- **確認根拠**: `domain.cljs` L9-356, `codec.cljs` L14-34, `schema.cljs` L120-283, `db.cljs` L100-205
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜7 全件解消を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 他ロール承認後に Gate 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-2 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 Cycle 2
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/shared/eiskubrix/shared/{codec,schema,db,domain}.cljs`, `test/unit/eiskubrix/shared_{codec,domain}_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 1 回帰検証および新規破壊テスト検証
+
+- **確認内容・回答**:
+  Cycle 1 の全 6 系統バグ（R1〜R6）およびテスト死角（`retract-due`, `retract-lbls`, `kanban-columns-with-tasks` 2-arity 等）の解消を確認。新規破壊テストで `db/matches-task-filter?` への非コレクション `:label-ids` 入力（N1）および `db/kanban-columns-with-tasks` への非マップ `filter-opts` 入力（N8）の 2 件の `ISeqable` 例外を検出した。
+- **確認根拠**: `src/shared/eiskubrix/shared/db.cljs` L166-168, L233
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.shared.{codec,schema,db,domain}`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_cycle2.mjs`（実行後削除済み）
+- **実行コマンド**: `node ".../scratch/adversarial_cycle2.mjs"`
+- **実行判定**: バグ検出（Red / 落とせた）
+- **実行ログ要約**:
+
+```text
+Summary Cycle 2: 12 green, 2 red
+PASS: R1..R6, N2..N7 (all Cycle 1 fixes & 15 place-visible-task boundary moves verified)
+FAIL N1: matches-task-filter? / query-tasks with {:label-ids 123} => Error: 123 is not ISeqable
+FAIL N8: kanban-columns-with-tasks with non-map filter-opts 123 => Error: 123 is not ISeqable
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `db/matches-task-filter?` の非コレクション `:label-ids` ガードおよび `db/kanban-columns-with-tasks` の非マップ `filter-opts` ガード欠如（N1/N8）
+
+- **内容**: `db.cljs` L166 に `(coll? label-ids)` ガード、L233 に `(when (map? filter-opts) filter-opts)` ガードを追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 破壊テスト N1/N8 で未捕捉例外を検出したため。
+- **対応コミット**: Group 2 Cycle 3 修正で対応
+
+### 指摘2: N1/N8 回帰テストおよび未カバー分岐（コメントのみ EDN・`:schema-version` 欠落）補完
+
+- **内容**: `shared_codec_test.cljs` に `";; comment only"` と `:schema-version` 欠落マップ、`shared_domain_test.cljs` に N1/N8 回帰テストと同値アサーションを追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 再発防止と分岐カバレッジ向上のため。
+- **対応コミット**: Group 2 Cycle 3 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Cycle 3 再レビュー（qa-reviewer のみ）
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-2 / cycle-3 (qa)
+
+- **日時**: 2026-12-11
+- **フェーズ**: apply
+- **タスク**: Group 2 Cycle 3
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/shared/eiskubrix/shared/db.cljs`, `test/unit/eiskubrix/shared_{codec,domain}_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 2 指摘 1〜3 の解消確認
+
+- **確認内容・回答**:
+  `db/matches-task-filter?` の `(coll? label-ids)` ガード、`db/kanban-columns-with-tasks` の `(map? filter-opts)` ガード、コメントのみ EDN・`:schema-version` 欠落マップ・N1/N8 回帰テスト・`UT-05` 厳密値アサーションがすべて反映され、`src/shared/` C0 98.50% / C1 87.17% / C2 100% を達成したことを確認した。
+- **確認根拠**: `src/shared/eiskubrix/shared/db.cljs` L166-169, L234, `test/unit/eiskubrix/shared_{codec,domain}_test.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.shared.{db,codec,schema,domain}`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_cycle3.mjs`（実行後削除済み）
+- **実行コマンド**: `pnpm test`, `node ".../scratch/adversarial_cycle3.mjs"`
+- **実行判定**: 堅牢性確認（Green / 落とせず）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 15 tests, 427 assertions passed, 0 failed, 0 errors.
+shared coverage: 98.5% Stmts | 87.17% Branch | 98.5% Lines
+Summary Cycle 3: 3 green, 0 red (N1/N8 fixes + all Cycle 1 & 2 regressions robust)
+```
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1〜2 の全指摘解消・破壊テスト堅牢性確認・C0 98.50% / C1 87.17% / C2 100% 達成を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 3 へ

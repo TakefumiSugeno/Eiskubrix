@@ -22,7 +22,7 @@
 - **カバレッジ除外対象**: `shadow-cljs` 自動生成コード・Google Closure 標準ライブラリ（`cljs.*`/`goog.*`）、Electron ウィンドウ起動配線（`main/core.cljs`）、およびブラウザ DOM マウント結線のみの薄いエントリ（`renderer/core.cljs` — Playwright E2E で実機検証）。`renderer/{state,actions,views/*}.cljs` は `:node-test` + `c8` で C0 90%+ / C1 85%+ を計測する。
 - **モック境界方針**:
   - **モック化する外部境界**: 現在時刻プロバイダ（`now-fn`）、ID 生成器（`id-fn`）、保存エラー再現時の最小 I/O 障害注入フック（`IT-04` では失敗時に一意 `.tmp` が `unlink` されキューロックが解放されて次回の手動再試行が成功することまで実一時ディレクトリ上で確認する）、Renderer 単体テスト時の `window.eiskubrixApi`（実 Preload と同一のプレーン JS オブジェクト＋EDN 文字列形式）。
-  - **実物を使用する範囲**: DataScript DB（実 `d/empty-db`・`d/db-with`・`d/q`）、Malli スキーマ・参照整合検証、EDN パース（`cljs.edn/read-string`）、結合テストの実 OS 一時ディレクトリ、E2E の実 Electron・実 `contextBridge`・実ビルド済み Tailwind CSS。
+  - **実物を使用する範囲**: DataScript DB（実 `d/empty-db`・`d/db-with`・`d/q`）、Malli スキーマ・参照整合検証、EDN パース（`cljs.tools.reader.edn/read-string`）、結合テストの実 OS 一時ディレクトリ、E2E の実 Electron・実 `contextBridge`・実ビルド済み Tailwind CSS。
 
 ---
 

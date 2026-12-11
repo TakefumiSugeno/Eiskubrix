@@ -19,7 +19,7 @@
 
 ### 実装ガイドライン
 
-- **EDN パーサ**: ClojureScript 標準の安全な `cljs.edn/read-string` を使用し、`cljs.reader/read-string`（任意タグ評価リスク）および JVM 専用 `clojure.edn` は使用しない。
+- **EDN パーサ**: ClojureScript 同梱の純粋 EDN パーサ `cljs.tools.reader.edn/read-string`（`{:readers {} :default nil}`）を使用し、`cljs.reader/read-string`（`#js` 等任意タグ評価リスク）および JVM 専用 `clojure.edn` は使用しない。
 - **エラーハンドリング**: 純粋ドメイン層は `{:ok value}` / `{:error {:code ... :message ... :field ...}}` の明示的 Result マップを返し、例外の握りつぶし・空 `catch` を禁止する。Main プロセスの I/O・IPC 異常時は `console.error`（`stderr`）へ構造化 JSON 診断ログを出力する。
 - **Preload / セキュリティ**: `BrowserWindow` は `sandbox: true, contextIsolation: true, nodeIntegration: false` を維持し、Preload は純粋 `electron` モジュールのみの `src/preload/index.cjs` とする。
 - **Tailwind CSS v4**: 動的クラス文字列結合（例: `(str "bg-" color)`）はパージ漏れを防ぐため禁止し、静的クラスリテラル＋可変色のみインライン `:style` を使用する。

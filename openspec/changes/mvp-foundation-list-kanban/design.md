@@ -55,9 +55,9 @@ Eiskubrix MVP Stage 1 として、React を採用せず **Electron + ClojureScri
 | `src/shared/eiskubrix/shared/db.cljs` | 純粋 CLJS | DataScript スキーマ定義、初期 DB 生成、Datalog クエリ（検索・フィルタ・ソート・カンバン列取得） |
 | `src/shared/eiskubrix/shared/schema.cljs` | 純粋 CLJS | Malli スナップショット検証、DataScript 投入前の不変条件検証（ID 一意性・`column-id`/`label-ids` 参照整合・列別 `position 0..k-1`・`order 0..n-1`・有限座標 `js/Number.isFinite`）、入力バリデーション |
 | `src/shared/eiskubrix/shared/domain.cljs` | 純粋 CLJS | `d/db-with` による純粋トランザクション（タスク/列/ラベル CRUD、完了トグル、カンバン移動、列削除移送、ラベル参照除去） |
-| `src/shared/eiskubrix/shared/codec.cljs` | 純粋 CLJS | DataScript DB ↔ EDN スナップショットマップ（`:schema-version 1`）変換・`cljs.edn/read-string` パース |
+| `src/shared/eiskubrix/shared/codec.cljs` | 純粋 CLJS | DataScript DB ↔ EDN スナップショットマップ（`:schema-version 1`）変換・`cljs.tools.reader.edn/read-string`（`{:readers {} :default nil}`）パース |
 | `src/main/eiskubrix/main/storage.cljs` | `:node-script` | 直列合流書込キュー（エラー時 `try/finally` で一意 `.tmp` `unlink`＆ロック解放）、アトミック置換、非破壊 EDN 読込、明示 `.bak` 退避＋リセット、`stderr` 構造化エラー出力 |
-| `src/main/eiskubrix/main/ipc.cljs` | `:node-script` | IPC ハンドラ登録、`cljs.edn/read-string`＋Malli/参照整合再検証、構造化 Result 返却（Malli 失敗要約付き）、`stderr` 構造化エラー出力、`shell.showItemInFolder` |
+| `src/main/eiskubrix/main/ipc.cljs` | `:node-script` | IPC ハンドラ登録、`cljs.tools.reader.edn/read-string`＋Malli/参照整合再検証、構造化 Result 返却（Malli 失敗要約付き）、`stderr` 構造化エラー出力、`shell.showItemInFolder` |
 | `src/main/eiskubrix/main/core.cljs` | `:node-script` | Electron 起動（`sandbox: true, contextIsolation: true, nodeIntegration: false`） |
 | `src/preload/index.cjs` | CommonJS（純 `electron`） | `contextBridge.exposeInMainWorld("eiskubrixApi", ...)` |
 | `src/renderer/eiskubrix/renderer/` | `:browser` | DB/UI `atom`、アクションディスパッチャ、Replicant ビュー群（Obsidian Spatial Minimal） |
@@ -107,7 +107,7 @@ Eiskubrix MVP Stage 1 として、React を採用せず **Electron + ClojureScri
 | `workspace:reset` | `{ reason }` | `{ ok: true, edn, backupPath, dataPath }` / `{ ok: false, code, message, dataPath }` |
 | `app:open-data-folder` | `{}` | `{ ok: true }` / `{ ok: false, message }` |
 
-※ EDN 文字列をそのまま IPC 経由で往復させることで、`contextBridge` でのキーワード/Set/CLJS 型変換ロスを構造的にゼロにできる。Main 側でも必ず **`cljs.edn/read-string`**（カスタムリーダー無効）＋ Malli および参照整合（ID 一意性・`column-id`/`label-ids` 存在・列別 `position`/`order` 連続性）を検証してから DataScript 投入／ファイル永続化を行う（孤立参照による DataScript lookup-ref 例外を構造的に防止する）。
+※ EDN 文字列をそのまま IPC 経由で往復させることで、`contextBridge` でのキーワード/Set/CLJS 型変換ロスを構造的にゼロにできる。Main 側でも必ず **`cljs.tools.reader.edn/read-string`**（`{:readers {} :default nil}` でカスタムリーダー無効）＋ Malli および参照整合（ID 一意性・`column-id`/`label-ids` 存在・列別 `position`/`order` 連続性）を検証してから DataScript 投入／ファイル永続化を行う（孤立参照による DataScript lookup-ref 例外を構造的に防止する）。
 
 ### Diagnostics & Error Resilience (MVP)
 
@@ -128,7 +128,7 @@ Eiskubrix MVP Stage 1 として、React を採用せず **Electron + ClojureScri
 
 ## Risks / Trade-offs
 
-- **[Risk] EDN パース時の任意タグ実行（セキュリティ）** → **Mitigation**: `cljs.reader/read-string` ではなく ClojureScript 標準の安全な **`cljs.edn/read-string`**（カスタムタグリーダー未登録・任意コード評価不可）＋ Malli・参照整合厳密検証を使用する。
+- **[Risk] EDN パース時の任意タグ実行（セキュリティ）** → **Mitigation**: `cljs.reader/read-string` ではなく ClojureScript 1.11 同梱の純粋 EDN パーサ **`cljs.tools.reader.edn/read-string`**（`{:readers {} :default nil}` により `#js`・`#=`・未知タグを全面拒否）＋ Malli・参照整合厳密検証を使用する。
 - **[Risk] `shadow-cljs` 出力 JS に対する `c8` ソースマップ計測** → **Mitigation**: Group 1 で `:optimizations :none`＋`:source-map true` 下の `c8` 計測と JUnit XML 生成を最初に検証し、計測対象を `src/shared`・`src/main`・`src/renderer`・`src/preload` に限定する。
 
 ## Migration Plan

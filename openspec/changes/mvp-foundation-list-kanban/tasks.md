@@ -8,13 +8,13 @@
 
 ## 2. DataScript 軽量 DB・Malli スキーマ・純粋ドメイン層
 
-- [ ] 2.1 [qa-tester Red] `test_plan.md` の `UT-01`〜`UT-08` および `DT-01`〜`DT-06`・`DT-12`〜`DT-18` に対応する先行 Red 単体テスト（DataScript スキーマ/シード、`cljs.edn/read-string` コーデック、投入前参照整合/ID 一意性検証、タスク CRUD・座標境界・完了トグル・Datalog フィルタ/全ソート、カンバン移動・列編集/削除ガード、ラベル CRUD・`:db.fn/retractEntity` 整合性）を作成し、意図通り失敗することを確認する
-- [ ] 2.2 [pg-implementer Green/Refactor] `src/shared/eiskubrix/shared/{db,schema,codec,domain}.cljs` を実装し、`UT-01`〜`UT-08`・`DT-01`〜`DT-06`・`DT-12`〜`DT-18` 全件 Pass かつ `src/shared/` 差分 C0 90%+ / C1 85%+ / C2 100% を達成する
-- [ ] 2.3 Group 2 の `pg-reviewer` / `qa-reviewer`（および設計変更時は `se-reviewer`）レビューと Gate 2 を通過しコミットする
+- [x] 2.1 [qa-tester Red] `test_plan.md` の `UT-01`〜`UT-08` および `DT-01`〜`DT-06`・`DT-12`〜`DT-18` に対応する先行 Red 単体テスト（DataScript スキーマ/シード、`cljs.tools.reader.edn/read-string` コーデック、投入前参照整合/ID 一意性検証、タスク CRUD・座標境界・完了トグル・Datalog フィルタ/全ソート、カンバン移動・列編集/削除ガード、ラベル CRUD・`:db.fn/retractEntity` 整合性）を作成し、意図通り失敗することを確認する
+- [x] 2.2 [pg-implementer Green/Refactor] `src/shared/eiskubrix/shared/{db,schema,codec,domain}.cljs` を実装し、`UT-01`〜`UT-08`・`DT-01`〜`DT-06`・`DT-12`〜`DT-18` 全件 Pass かつ `src/shared/` 差分 C0 90%+ / C1 85%+ / C2 100% を達成する
+- [x] 2.3 Group 2 の `pg-reviewer` / `qa-reviewer`（および設計変更時は `se-reviewer`）レビューと Gate 2 を通過しコミットする
 
 ## 3. アトミック EDN 永続化・Electron IPC 境界
 
-- [ ] 3.1 [qa-tester Red] `test_plan.md` の `IT-01`〜`IT-04` および `DT-07`〜`DT-11` に対応する先行 Red 結合テスト（`ENOENT` 初回シード、直列一意 `.tmp`→`rename` 保存復元、非破壊 `corrupt`/`incompatible` 検疫・修復後再読込・`.bak` リセット、読込/書込 I/O エラー時の `.tmp` `unlink`・ロック解放・手動再試行、`stderr` エラー診断、`cljs.edn`＋IPC Malli/参照整合検証、Preload 境界）を作成し、失敗することを確認する
+- [ ] 3.1 [qa-tester Red] `test_plan.md` の `IT-01`〜`IT-04` および `DT-07`〜`DT-11` に対応する先行 Red 結合テスト（`ENOENT` 初回シード、直列一意 `.tmp`→`rename` 保存復元、非破壊 `corrupt`/`incompatible` 検疫・修復後再読込・`.bak` リセット、読込/書込 I/O エラー時の `.tmp` `unlink`・ロック解放・手動再試行、`stderr` エラー診断、`cljs.tools.reader.edn`＋IPC Malli/参照整合検証、Preload 境界）を作成し、失敗することを確認する
 - [ ] 3.2 [pg-implementer Green/Refactor] `src/main/eiskubrix/main/{storage,ipc,core}.cljs` および `src/preload/index.cjs` を実装し、`IT-01`〜`IT-04`・`DT-07`〜`DT-11` 全件 Pass かつ `src/main/`・`src/preload/` 差分 C0 90%+ / C1 85%+ を達成する
 - [ ] 3.3 Group 3 の `pg-reviewer` / `qa-reviewer`（および L3 `se-reviewer` 確認）と Gate 2 を通過しコミットする
 

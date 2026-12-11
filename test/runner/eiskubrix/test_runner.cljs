@@ -2,7 +2,9 @@
   (:require [cljs.test :as t]
             ["fs" :as fs]
             ["path" :as path]
-            [eiskubrix.smoke-test]))
+            [eiskubrix.smoke-test]
+            [eiskubrix.shared-codec-test]
+            [eiskubrix.shared-domain-test]))
 
 (defonce results-atom (atom []))
 (defonce current-var (atom nil))
@@ -91,4 +93,7 @@
 (defn main [& _args]
   (reset! results-atom [])
   (let [env (assoc (t/empty-env) :reporter ::junit)]
-    (t/run-tests env 'eiskubrix.smoke-test)))
+    (t/run-tests env
+                 'eiskubrix.smoke-test
+                 'eiskubrix.shared-codec-test
+                 'eiskubrix.shared-domain-test)))
