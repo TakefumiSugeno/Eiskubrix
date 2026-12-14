@@ -9,4 +9,6 @@ dist/
 .shadow-cljs/
 .cpcache/
 .m2/
+.clj-kondo/
+.lsp/
 *.log

@@ -1565,3 +1565,500 @@ Summary Cycle 3: 3 green, 0 red (N1/N8 fixes + all Cycle 1 & 2 regressions robus
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過・コミット後、Group 3 へ
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-1 (pg)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 (アトミック EDN 永続化・IPC 境界)
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/main/eiskubrix/main/storage.cljs`, `src/main/eiskubrix/main/ipc.cljs`, `src/main/eiskubrix/main/core.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2.1 & §2.2）: 暗黙の前提・例外握りつぶし・根拠のないフォールバック
+
+- **確認内容・回答**:
+  (1) `load-workspace` の `:E_VALIDATION_FAILED` 分類に関する指摘（ただし正本 `test_plan.md` テーブル B `DT-10`/`DT-11` で構文エラー=`corrupt`、スキーマ/Malli 違反=`incompatible` と明記済みのため後述の通り却下）、(2) `write-atomic!` / `run-write-loop!` の同期例外・`emit-log!` 例外によるキューデッドロックおよび `reset-workspace` のキューバイパス競合、(3) `find-unique-backup-path` の非 `ENOENT` 握りつぶしおよび `safe-unlink!` の非 `ENOENT` 無言黙殺、(4) `ipc/payload->opts` の `Object.create(null)` 拒否・不正ペイロードの空 `{}` 化・`reset-workspace` 不正 `reason` の無言 `"corrupt"` 化・2 引数 `register-handlers!` の `nil` `open-folder-fn` クラッシュ、(5) `(name nil)`・非 Error `(.-message err)`・`core/resolve-data-dir` 空白チェック不足を検出。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L35-202, `src/main/eiskubrix/main/ipc.cljs` L5-68, `src/main/eiskubrix/main/core.cljs` L8-55
+
+### 設問2（§3.1 & §3.2）: 30%コード削減・簡素化提案
+
+- **確認内容・回答**:
+  `format-backup-ts`（15行）の `toISOString` ベース簡素化、`storage.cljs` のエラー Result ビルダー共通化、`ipc/register-handlers!` のテーブル駆動 `doseq` 化により約 20〜28% の冗長記述削減が可能。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L151-165, `src/main/eiskubrix/main/ipc.cljs` L50-68
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `load-workspace` における `:E_VALIDATION_FAILED` の `:incompatible` 分類
+
+- **内容**: `storage.cljs` L85-87 で `:E_STORAGE_CORRUPT` 以外をすべて `:incompatible` / `:E_STORAGE_INCOMPATIBLE` にマップしている。
+- **重要度**: Critical
+- **対応方針**: 却下
+- **理由**: 正本 `test_plan.md` テーブル B（`DT-10`/`DT-11`）で「EDN 構文無効→`:corrupt`、EDN 構文有効かつ `:schema-version == 1` & Malli/参照整合無効→`:incompatible`」と明示されており、`se-reviewer` からも仕様整合が確認されているため現行分類を維持する。
+- **対応コミット**: なし（仕様正本に準拠）
+
+### 指摘2: `find-unique-backup-path` と `safe-unlink!` の非 `ENOENT` エラー握りつぶし
+
+- **内容**: `find-unique-backup-path` が `EACCES`/`EISDIR` 等をファイル不在と誤認し、`safe-unlink!` が `ENOENT` 以外の削除失敗をログなしで握りつぶしている。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 既存 `.bak` 上書き破壊および `.tmp` 残骸の不可視化を防ぐため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘3: 書込キューの同期例外・`emit-log!` 例外デッドロックおよび `reset-workspace` キューバイパス競合
+
+- **内容**: `write-atomic!` / `run-write-loop!` が `try/finally` 相当の解放を持たず、`reset-workspace` が直列キューを経由しない。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 永続化キューの永久ロックと `save`/`reset` 並走上書きを防ぐため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘4: `ipc/payload->opts` の境界不整合・不正 `reason` 黙認・2 引数 `register-handlers!` クラッシュ
+
+- **内容**: `Object.create(null)` 拒否、非プレーンペイロードの空 `{}` 化、不正 `reason` の黙認 `"corrupt"` 化、未設定 `open-folder-fn` の `TypeError` を修正する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Preload との契約統一と IPC 防衛境界の徹底のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘5: `nil`/非 Error 例外ガード・`load-workspace` `.catch` 限定・`core.cljs` 空白チェック・コード簡素化
+
+- **内容**: `safe-name`/`safe-error-message` 導入、`load-workspace` の `.catch` を読込 I/O に限定、`resolve-data-dir` の空白トリム＆正規化、`format-backup-ts`・`register-handlers!` の簡素化を行う。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 二次例外防止と保守性向上のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-1 (se)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 (L3 耐障害・IPC 設計整合確認)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `openspec/changes/mvp-foundation-list-kanban/design.md`, `openspec/changes/mvp-foundation-list-kanban/specs/local-persistence/spec.md`, `src/main/eiskubrix/main/{storage,ipc,core}.cljs`, `src/preload/index.cjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: 直列合流キュー・一意 `.tmp` 掃除・ロック解放・排他制御の故障シミュレーション
+
+- **確認内容・回答**:
+  `write-atomic!` 内の同期例外・`emit-log!` 例外・非 Error リジェクト時に `run-write-loop!` が `:in-flight?` を解放せず永久デッドロックし `.tmp` も残存する点、および `reset-workspace` がキューを経由せず進行中 `save-workspace` と競合しデータ巻き戻りを起こし得る点を検出した。
+- **確認根拠**: `openspec/changes/mvp-foundation-list-kanban/design.md` L59, L114, L125, `src/main/eiskubrix/main/storage.cljs` L59-76, L100-129, L188-202
+
+### 設問2: 非破壊検疫・`.bak` バックアップ・`stderr` 構造化エラー出力の耐障害性と可観測性検証
+
+- **確認内容・回答**:
+  `load-workspace` の非破壊検疫・`ENOENT`/`io-error`/`corrupt`/`incompatible` 分離は `specs/local-persistence/spec.md` および `DT-07`〜`DT-11` と完全整合している。一方、`find-unique-backup-path` の `read-file` 依存と非 `ENOENT` 未判別・上限なし再帰、`nil`/非 Error 例外時の二次例外、`(or log-fn js/console.error)` の参照固定、`safe-unlink!` の非 `ENOENT` 黙殺を課題として検出した。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L25, L35-57, L75, L78-98, L166-186, `src/main/eiskubrix/main/ipc.cljs` L5-23, L34-48
+
+### 設問3: IPC 境界・`EISKUBRIX_DATA_DIR`・`sandbox: true` セキュリティと結合テスト整合確認
+
+- **確認内容・回答**:
+  `sandbox: true`・チャネル定義・`cljs.tools.reader.edn` 再検証は設計と整合。`ipc/payload->opts` の `Object.create(null)` 不整合、`core/resolve-data-dir` の `path/resolve` 未適用、および異常系結合テスト不足を検出した（`preload` 相対パスは `[HOLD-02]` 継続）。
+- **確認根拠**: `src/main/eiskubrix/main/core.cljs` L16-46, `src/main/eiskubrix/main/ipc.cljs` L25-32, `src/preload/index.cjs` L5-49, `test/integration/eiskubrix/main_storage_ipc_test.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `write-atomic!` / `run-write-loop!` の例外耐性欠如によるキュー永久デッドロックおよび `.tmp` 残骸リスク
+
+- **内容**: 同期例外・`emit-log!` 例外・非 Error リジェクト時に `.tmp` 掃除と `:in-flight?` 解放・`waiters` 解決が保証されない。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: `design.md` L114 の `try/finally` ロック解放・掃除契約に準拠させるため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘2: `reset-workspace` と `save-workspace` の直列キュー非共有によるデータ巻き戻り競合
+
+- **内容**: `reset-workspace` も直列キュー経由とし進行中 `save-workspace` や並行リセットとの競合を排除する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 永続化ファイルの競合・巻き戻りを構造的に防止するため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘3: `find-unique-backup-path` の `read-file` 依存と非 `ENOENT` 判別欠如による既存 `.bak` 上書き・異常ループリスク
+
+- **内容**: `:stat` による `ENOENT` 限定判定および試行上限（超過時 `:E_STORAGE_IO`）へ改める。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: バックアップ保全の信頼性確保のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘4: `ipc.cljs` / `storage.cljs` の非 Error 例外・`nil` 境界クラッシュと `payload->opts` / Preload 契約不統一
+
+- **内容**: 安全なエラー抽出・`safe-name`・`Object.create(null)` 許容を実装する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 二次例外防止と Preload/Main 契約統一のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘5: `EISKUBRIX_DATA_DIR` 相対パス未正規化・`log-fn` 参照固定・`safe-unlink!` 非 `ENOENT` 黙殺および異常系結合テスト不足
+
+- **内容**: `path/resolve` 正規化、`#(js/console.error %)` 化、`safe-unlink!` 非 `ENOENT` ログ出力、異常系結合テスト追加を行う。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 診断可観測性とテスト網羅性向上のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応（Group 1 からの継続保留）
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー（se-reviewer）
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-1 (qa)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 (アトミック EDN 永続化・IPC 境界)
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/main/eiskubrix/main/{storage,ipc}.cljs`, `src/preload/index.cjs`, `test/integration/eiskubrix/main_storage_ipc_test.cljs`, `test/unit/preload.test.cjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: 偽グリーン分岐・甘いアサーション・ミューテーション死角・C1 73.11% 未達・フレーキー要因
+
+- **確認内容・回答**:
+  (1) `IT-02`（`main_storage_ipc_test.cljs` L198-207）の `Promise.race` + `if (:early-res race-val)` が合流検証を丸ごとスキップし得る偽グリーン兼フレーキー構造。(2) `IT-02` で `r1`/`r2` の `:revision` 未検証、`IT-03`/`IT-04` で `string?`/`some?` 止まりの甘いアサーション、`IT-04` のグローバル `js/console.error` モンキーパッチと `@logs`/`@console-errors` 混在検証。(3) `src/main/` C1 分岐網羅率が **73.11%**（`ipc.cljs` 75.00%, `storage.cljs` 72.72%）で目標 85%+ 未達（非整数 `revision`、`.bak` `-1` 連番、`ENOENT` リセット、1 引数/シード書込失敗、`safe-unlink!` `.catch`、デフォルト `:log-fn`/`:now-fn`、非プレーン `payload->opts`、2 引数 `register-handlers!`、`preload.test.cjs` の `Object.create(null)` 等が未網羅）。
+- **確認根拠**: `test/integration/eiskubrix/main_storage_ipc_test.cljs` L198-218, L281, L434-449, L501-561, `test/unit/preload.test.cjs`, `test/TestResults/coverage/lcov.info`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.main.storage`, `eiskubrix.main.ipc`, `src/preload/index.cjs`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_qa.cjs`（検証終了後削除済み）
+- **実行コマンド**: `pnpm test`, `node "<scratch>/adversarial_qa.cjs"`
+- **実行判定**: バグ検出（Red / 落とせた）（全 17 ケース中 15 件バグ検出）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 19 tests, 627 assertions passed, 0 failed, 0 errors.
+Node Tests: 4 passed, 0 failed, 0 skipped.
+src/main/ coverage: 94.44% Stmts | 73.11% Branch (ipc.cljs 75.00%, storage.cljs 72.72%)
+Adversarial QA: Total 17, Bugs detected 15 (ATK-01..ATK-12, ATK-14, ATK-16, ATK-17), Robust 2 (ATK-13, ATK-15)
+- Queue deadlock & .tmp leak on log-fn throw / NaN now-fn / null reject / sync mkdir throw
+- Existing .bak overwritten on EACCES; reset-workspace seed-write failure loses dataPath & omits backupPath
+- Concurrent reset TOCTOU & save/reset overwrite race
+- Object.create(null) dropped by ipc/payload->opts; invalid reset reason executes destructive reset
+- ipc/safe-handle & load-workspace crash on null error / log-fn throw; 2-arity register-handlers! TypeError
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `storage.cljs` 書込キューのデッドロック・`.tmp` リーク・`emit-log!` / 非 Error 例外未捕捉拒否
+
+- **内容**: `ATK-01`, `ATK-02`, `ATK-03`, `ATK-11`, `ATK-14`, `ATK-16` で検出された同期例外・`emit-log!` 例外・`NaN` 時刻・`nil` エラーによるデッドロックと `.tmp` 残存を修正する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: `design.md` L114 の耐障害契約に必須のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘2: `reset-workspace` のキューバイパス競合・`.bak` 上書き破壊・シード書込失敗時ファイル喪失
+
+- **内容**: `ATK-04`, `ATK-05`, `ATK-06`, `ATK-12` のキュー直列化統合・`ENOENT` 限定 `.bak` 探索・シード書込失敗時の `.bak` ロールバック復元（復元失敗時は `:backup-path` 明示返却）を実装する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 非破壊復旧契約のデータ保全に直結するため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘3: `ipc.cljs` と `preload/index.cjs` の境界不整合・無検証リセット・`safe-handle` クラッシュ
+
+- **内容**: `ATK-07`, `ATK-08`, `ATK-09`, `ATK-10`, `ATK-17` の `Object.create(null)` 許容、非プレーンペイロード・不正 `reason` 拒否、`safe-handle` 安全化、2 引数 `register-handlers!` ガードを修正する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: IPC 防衛境界の堅牢化のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘4: `main_storage_ipc_test.cljs` の偽グリーン分岐・甘いアサーション・グローバル書き換え解消
+
+- **内容**: `IT-02` の `Promise.race` 偽グリーン分岐削除・`r1`/`r2` `:revision` 検証追加、具体アサーション厳密化、`IT-04` の `js/console.error` モンキーパッチ解消を行う。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: ミューテーション耐性と決定論的テスト再現性確保のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+### 指摘5: `src/main/` C1 カバレッジ 73.11% 未達および境界・破壊回帰テスト追加
+
+- **内容**: `main_storage_ipc_test.cljs` と `preload.test.cjs` に未カバー分岐および全 15 件の破壊テスト回帰ケースを追加し `src/main/` C1 85%+ を達成する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: Gate 2 のカバレッジ基準達成のため。
+- **対応コミット**: Group 3 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-2 (se)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 Cycle 2 (L3 耐障害・IPC 設計整合確認)
+- **レビュアー**: se
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (L3 設計整合)
+- **対象成果物**: `src/main/eiskubrix/main/{storage,ipc,core}.cljs`, `src/preload/index.cjs`, `test/integration/eiskubrix/main_storage_ipc_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: Cycle 1 指摘 1〜5 の解消確認
+
+- **確認内容・回答**:
+  `write-atomic!`・`run-queue-loop!` の同期/非同期例外補償と `.tmp` 先行掃除、`save-workspace` と `reset-workspace` の直列 `:queue` 統一および `rollback-backup!`、`find-unique-backup-path` の `:stat` + `ENOENT` 限定＆上限 1000、`safe-name`/`safe-error-code`/`safe-error-message`、`ipc/parse-payload` の `Object.create(null)` 許容・非プレーン拒否、`core/resolve-data-dir` の `str/trim`＋`path/resolve`、異常系回帰テスト網羅の全件解消を確認した。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L9-339, `src/main/eiskubrix/main/ipc.cljs` L5-88, `src/main/eiskubrix/main/core.cljs` L9-68, `test/integration/eiskubrix/main_storage_ipc_test.cljs` L604-1164
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜5 の全件解消および L3 耐障害・設計整合を確認済み。`[HOLD-02]` は継続保留）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+- **解消済み保留タグ**: なし
+- **次のアクション**: 他ロール承認後に Gate 2 へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-2 (pg)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 Cycle 2
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/main/eiskubrix/main/storage.cljs`, `src/main/eiskubrix/main/ipc.cljs`, `src/main/eiskubrix/main/core.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2 & §3）: Cycle 1 指摘解消確認および仕様整合検証
+
+- **確認内容・回答**:
+  `test_plan.md` L69-77 テーブル B（`DT-10`/`DT-11`）と `decode-loaded-edn` の整合を確認。書込キューロック解放補償、`reset-workspace` キュー統合・ロールバック、`find-unique-backup-path` `:stat`+`ENOENT` 限定、`safe-unlink!` 非 `ENOENT` ログ、`parse-payload` `Object.create(null)` 許容・非プレーン拒否、コード削減（`format-backup-ts`, `fail-result`, `run!` テーブル駆動, `storage/emit-log!` 統一）の全件解消を確認した。
+- **確認根拠**: `openspec/changes/mvp-foundation-list-kanban/test_plan.md` L69-77, `src/main/eiskubrix/main/{storage,ipc,core}.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘の全件解消・仕様整合・コード品質基準達成を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 次グループへ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-2 (qa)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 Cycle 2
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/main/eiskubrix/main/{storage,ipc,core}.cljs`, `src/preload/index.cjs`, `test/integration/eiskubrix/main_storage_ipc_test.cljs`, `test/unit/preload.test.cjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 1 破壊テスト 17 件全解消確認および新規境界 3 点検出
+
+- **確認内容・回答**:
+  Cycle 1 の全 17 破壊テスト（バグ 15 件含む）はすべて堅牢化を確認、偽グリーン分岐・甘いアサーション・フレーキー要因も解消し `src/main/` C0 96.25% / C1 85.35% を達成した。一方、新規境界攻撃で `Object.create(null)` のエラー値に対する `(str err)` の `TypeError: Cannot convert object to primitive value`（`ATK-18a`, `ATK-18c`）および非安全整数 `1e20` の `revision` 通過（`ATK-23`）、ならびに `save->reset->save` 混合キュー・`max-backup-attempts` 打ち切りの未カバー分岐を検出した。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L14-35, L146, L168-172, L281, L311, `src/main/eiskubrix/main/ipc.cljs` L68, `test/TestResults/coverage/lcov.info`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.main.storage`, `eiskubrix.main.ipc`, `src/preload/index.cjs`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_qa_cycle2.cjs`（実行後削除済み）
+- **実行コマンド**: `pnpm test`, `node "<scratch>/adversarial_qa_cycle2.cjs"`
+- **実行判定**: バグ検出（Red / 落とせた）（30 ケース中 Cycle 1 含む 27 件堅牢、新規 3 件検出）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 24 tests, 808 assertions passed; Node Tests: 6 passed.
+src/main/ coverage: 96.25% Stmts | 85.35% Branch (ipc.cljs 86.95%, storage.cljs 85.07%)
+Adversarial QA Cycle 2: Total 30, Robust 27 (ATK-01..ATK-17 all robust), Bugs detected 3:
+- ATK-18a/ATK-18c: Object.create(null) error throws TypeError in safe-error-message/safe-name (Cannot convert object to primitive value)
+- ATK-23: save-workspace accepts unsafe integer revision 1e20
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `safe-error-message` / `safe-name` が `Object.create(null)` 等で `TypeError` を投げ `load-workspace`・`ipc/safe-handle` が未捕捉 reject で落ちる
+
+- **内容**: `storage.cljs` L19 (`safe-name`)・L34 (`safe-error-message`) の無ガード `(str ...)` を `try/catch` で保護し、文字列化不能オブジェクト（`Object.create(null)` 等）でクラッシュしないようにする。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 破壊テスト `ATK-18a`/`ATK-18c` で構造化 Result 契約破綻を確認したため。
+- **対応コミット**: Group 3 Cycle 3 修正で対応
+
+### 指摘2: `save-workspace` の `revision` 検証が非安全整数（`1e20` 等）を許容する
+
+- **内容**: `storage.cljs` L311 で `(js/Number.isSafeInteger revision)` を併用し非安全整数を拒否する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: リビジョン単調性・照合精度を保証するため。
+- **対応コミット**: Group 3 Cycle 3 修正で対応
+
+### 指摘3: テストの残存未カバー境界（`Object.create(null)` エラー、`1e20`、`save->reset->save` 混合キュー、`max-backup-attempts` 上限）追加
+
+- **内容**: 上記 4 境界の回帰テストを `main_storage_ipc_test.cljs` に追加する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 再発防止とミューテーション耐性向上のため。
+- **対応コミット**: Group 3 Cycle 3 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Cycle 3 再レビュー（qa-reviewer のみ）
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-3 / cycle-3 (qa)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 3 Cycle 3
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/main/eiskubrix/main/storage.cljs`, `test/integration/eiskubrix/main_storage_ipc_test.cljs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 2 指摘 1〜3 の解消確認
+
+- **確認内容・回答**:
+  `safe-stringify` 保護（`Object.create(null)` および `toString` 例外オブジェクト耐性）、`(js/Number.isSafeInteger revision)` による非安全整数拒否、混合キュー `save->reset->save` バリア、および `:max-backup-attempts 3` 上限打ち切りのすべてが適切に修正・回帰テスト化され、`src/main/` C0 96.79% / C1 86.66% を達成したことを確認した。
+- **確認根拠**: `src/main/eiskubrix/main/storage.cljs` L14-41, L56-65, L172-194, L316-323, `test/integration/eiskubrix/main_storage_ipc_test.cljs` L627-654, L853-887, L1186-1276
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.main.storage`, `eiskubrix.main.ipc`, `src/preload/index.cjs`
+- **破壊テストコード名**: 一時スクラッチ `adversarial_qa_cycle3.cjs`（実行後削除済み）
+- **実行コマンド**: `pnpm test`, `node "<scratch>/adversarial_qa_cycle3.cjs"`
+- **実行判定**: 堅牢性確認（Green / 落とせず）（全 10 ケース 0 件バグ検出）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 25 tests, 841 assertions passed, 0 failed, 0 errors.
+Node Tests: 6 tests, 6 passed, 0 failed, 0 skipped.
+src/main/ coverage: 96.79% Stmts | 86.66% Branch (ipc.cljs 86.95%, storage.cljs 86.61%)
+Adversarial QA Cycle 3: Total 10, Bugs detected 0, Robust 10 (ATK-01, ATK-04, ATK-18a/b/c/e, ATK-20, ATK-21, ATK-23, ATK-29)
+```
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 2 指摘 1〜3 の全件解消・Adversarial QA 全 10 ケース堅牢性確認・C0 96.79% / C1 86.66% 達成を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 4 へ

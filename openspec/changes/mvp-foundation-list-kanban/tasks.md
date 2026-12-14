@@ -14,9 +14,9 @@
 
 ## 3. アトミック EDN 永続化・Electron IPC 境界
 
-- [ ] 3.1 [qa-tester Red] `test_plan.md` の `IT-01`〜`IT-04` および `DT-07`〜`DT-11` に対応する先行 Red 結合テスト（`ENOENT` 初回シード、直列一意 `.tmp`→`rename` 保存復元、非破壊 `corrupt`/`incompatible` 検疫・修復後再読込・`.bak` リセット、読込/書込 I/O エラー時の `.tmp` `unlink`・ロック解放・手動再試行、`stderr` エラー診断、`cljs.tools.reader.edn`＋IPC Malli/参照整合検証、Preload 境界）を作成し、失敗することを確認する
-- [ ] 3.2 [pg-implementer Green/Refactor] `src/main/eiskubrix/main/{storage,ipc,core}.cljs` および `src/preload/index.cjs` を実装し、`IT-01`〜`IT-04`・`DT-07`〜`DT-11` 全件 Pass かつ `src/main/`・`src/preload/` 差分 C0 90%+ / C1 85%+ を達成する
-- [ ] 3.3 Group 3 の `pg-reviewer` / `qa-reviewer`（および L3 `se-reviewer` 確認）と Gate 2 を通過しコミットする
+- [x] 3.1 [qa-tester Red] `test_plan.md` の `IT-01`〜`IT-04` および `DT-07`〜`DT-11` に対応する先行 Red 結合テスト（`ENOENT` 初回シード、直列一意 `.tmp`→`rename` 保存復元、非破壊 `corrupt`/`incompatible` 検疫・修復後再読込・`.bak` リセット、読込/書込 I/O エラー時の `.tmp` `unlink`・ロック解放・手動再試行、`stderr` エラー診断、`cljs.tools.reader.edn`＋IPC Malli/参照整合検証、Preload 境界）を作成し、失敗することを確認する
+- [x] 3.2 [pg-implementer Green/Refactor] `src/main/eiskubrix/main/{storage,ipc,core}.cljs` および `src/preload/index.cjs` を実装し、`IT-01`〜`IT-04`・`DT-07`〜`DT-11` 全件 Pass かつ `src/main/`・`src/preload/` 差分 C0 90%+ / C1 85%+ を達成する
+- [x] 3.3 Group 3 の `pg-reviewer` / `qa-reviewer`（および L3 `se-reviewer` 確認）と Gate 2 を通過しコミットする
 
 ## 4. Replicant UI（Obsidian Spatial Minimal・4 機能ビュー）
 

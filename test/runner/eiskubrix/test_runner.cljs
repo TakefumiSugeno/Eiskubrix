@@ -4,7 +4,8 @@
             ["path" :as path]
             [eiskubrix.smoke-test]
             [eiskubrix.shared-codec-test]
-            [eiskubrix.shared-domain-test]))
+            [eiskubrix.shared-domain-test]
+            [eiskubrix.main-storage-ipc-test]))
 
 (defonce results-atom (atom []))
 (defonce current-var (atom nil))
@@ -96,4 +97,5 @@
     (t/run-tests env
                  'eiskubrix.smoke-test
                  'eiskubrix.shared-codec-test
-                 'eiskubrix.shared-domain-test)))
+                 'eiskubrix.shared-domain-test
+                 'eiskubrix.main-storage-ipc-test)))

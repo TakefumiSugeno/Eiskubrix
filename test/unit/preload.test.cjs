@@ -140,3 +140,67 @@ test("preload throws explicit error under Electron when contextBridge is unavail
     }
   }
 });
+
+test("saveWorkspace and resetWorkspace accept null-prototype plain objects (Object.create(null))", async () => {
+  const calls = [];
+  const { createApi } = loadPreloadWithMock({
+    contextBridge: null,
+    ipcRenderer: null,
+  });
+  const api = createApi({
+    invoke: async (channel, payload) => {
+      calls.push([channel, payload]);
+      return { ok: true };
+    },
+  });
+
+  const savePayload = Object.assign(Object.create(null), {
+    revision: 7,
+    edn: "{}",
+  });
+  const resetPayload = Object.assign(Object.create(null), {
+    reason: "incompatible",
+  });
+
+  await api.saveWorkspace(savePayload);
+  await api.resetWorkspace(resetPayload);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0][0], "workspace:save");
+  assert.equal(calls[0][1], savePayload);
+  assert.equal(calls[1][0], "workspace:reset");
+  assert.equal(calls[1][1], resetPayload);
+});
+
+test("preload throws explicit error under Electron when contextBridge is present but ipcRenderer is missing", () => {
+  const origElectron = process.versions.electron;
+  const origErr = console.error;
+  const logs = [];
+  Object.defineProperty(process.versions, "electron", {
+    value: "35.0.0",
+    configurable: true,
+  });
+  console.error = (msg) => logs.push(msg);
+  try {
+    assert.throws(
+      () =>
+        loadPreloadWithMock({
+          contextBridge: { exposeInMainWorld() {} },
+          ipcRenderer: null,
+        }),
+      /Preload initialization failed/,
+    );
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /preload-init-error/);
+  } finally {
+    console.error = origErr;
+    if (origElectron === undefined) {
+      delete process.versions.electron;
+    } else {
+      Object.defineProperty(process.versions, "electron", {
+        value: origElectron,
+        configurable: true,
+      });
+    }
+  }
+});
