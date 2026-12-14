@@ -44,6 +44,11 @@
         (:modal/submit-task :modal/submit-column :label-form/submit)
         (.preventDefault dom-event)
 
+        :ui/show-picker
+        (when-let [t (.-currentTarget dom-event)]
+          (when (fn? (.-showPicker t))
+            (try (.showPicker t) (catch :default _ nil))))
+
         nil)
       (if (and (= :kanban/drop op)
                (nil? (get-in @app-atom [:drag :task-id])))

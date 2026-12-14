@@ -1,13 +1,18 @@
 (ns eiskubrix.renderer.state
   "Pure UI state helpers and selectors for the Eiskubrix renderer."
   (:require [clojure.string :as str]
-            [eiskubrix.shared.db :as db]))
+            [eiskubrix.shared.db :as db]
+            [eiskubrix.shared.schema :as schema]))
 
 (def valid-sort-by
   #{:created-at :due-date :urgency :importance :custom-metric :title})
 
 (def valid-sort-dir
   #{:asc :desc})
+
+(def label-color-palette
+  ["#38bdf8" "#f43f5e" "#a78bfa" "#34d399" "#fbbf24" "#fb7185"
+   "#22d3ee" "#818cf8" "#4ade80" "#f97316" "#e879f9" "#2dd4bf"])
 
 (def default-filters
   {:keyword ""
@@ -27,6 +32,42 @@
 (def default-drag
   {:task-id nil
    :over-column-id nil})
+
+(defn suggest-label-color
+  "Suggests a #RRGGBB color avoiding existing label colors and prev-color."
+  [db-val prev-color opts]
+  (let [prev-norm (when (string? prev-color) (str/lower-case prev-color))
+        used (into #{} (map #(str/lower-case (:color %))) (db/list-labels db-val))
+        unused (vec (remove #(let [c (str/lower-case %)]
+                               (or (contains? used c) (= c prev-norm)))
+                            label-color-palette))
+        cands (if (seq unused)
+                unused
+                (vec (remove #(= (str/lower-case %) prev-norm) label-color-palette)))
+        cf (:color-fn opts)
+        picked (when (fn? cf)
+                 (let [c (cf cands)]
+                   (when (schema/valid-hex-color? c) c)))]
+    (or picked (rand-nth cands))))
+
+(defn new-label-form
+  "Returns a clean :create label-form map with a newly suggested color."
+  [db-val prev-color opts]
+  (assoc default-label-form :color (suggest-label-color db-val prev-color opts)))
+
+(defn- pad2 [n]
+  (if (< n 10) (str "0" n) (str n)))
+
+(defn format-timestamp
+  "Formats an ISO timestamp string as local YYYY-MM-DD HH:mm, or \"\" if invalid."
+  [iso-str]
+  (if (and (string? iso-str) (not (str/blank? iso-str)))
+    (let [d (js/Date. iso-str)]
+      (if (js/Number.isNaN (.getTime d))
+        ""
+        (str (.getFullYear d) "-" (pad2 (inc (.getMonth d))) "-" (pad2 (.getDate d))
+             " " (pad2 (.getHours d)) ":" (pad2 (.getMinutes d)))))
+    ""))
 
 (defn initial-state
   "Returns the initial renderer state map."

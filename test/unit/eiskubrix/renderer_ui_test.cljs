@@ -11,7 +11,8 @@
             [eiskubrix.renderer.views.root :as root]
             [eiskubrix.shared.codec :as codec]
             [eiskubrix.shared.db :as db]
-            [eiskubrix.shared.domain :as domain]))
+            [eiskubrix.shared.domain :as domain]
+            [eiskubrix.shared.schema :as schema]))
 
 (def t0 "2026-12-14T00:00:00.000Z")
 (def t1 "2026-12-14T01:00:00.000Z")
@@ -941,9 +942,14 @@
       (let [s-editing-lbl (-> s0
                                 (actions/apply-action [:label-form/edit "lbl-1"] {}) :state
                                 (actions/apply-action [:modal/open-delete-label "lbl-1"] {}) :state)
-            r-del-lbl (actions/apply-action s-editing-lbl [:modal/confirm-delete-label] {})]
+            r-del-lbl (actions/apply-action s-editing-lbl [:modal/confirm-delete-label] {})
+            lf (get-in r-del-lbl [:state :label-form])]
         (is (= :save (get-in r-del-lbl [:effect :type])))
-        (is (= state/default-label-form (get-in r-del-lbl [:state :label-form]))))
+        (is (= :create (:mode lf)))
+        (is (nil? (:label-id lf)))
+        (is (= "" (:name lf)))
+        (is (nil? (:error lf)))
+        (is (schema/valid-hex-color? (:color lf))))
 
       ;; Deleting filtered column clears :filters :column-id
       (let [s-col-filt (-> s0
@@ -1341,3 +1347,144 @@
                        (actions/open-data-folder! app-nil-api {:api api-nil-folder})))
               (.then (fn [_]
                        (is (some? (get-in @app-nil-api [:save-state :error])))))))))))
+
+(defn- option-selected-map [select-node]
+  (into {}
+        (map (fn [opt]
+               (let [attrs (node-attrs opt)]
+                 [(:value attrs) (:selected attrs)])))
+        (collect-nodes select-node #(= :option (first %)))))
+
+(deftest uat-01-to-04-feedback-contracts-test
+  (testing "UAT-1: due-date input uses type=\"date\" in task modal"
+    (let [s0 (make-ready-state)
+          s-open (:state (actions/apply-action s0 [:modal/open-create-task nil] {}))
+          due-node (find-by-testid (modals/render s-open) "input-task-due")]
+      (is (= "date" (:type (node-attrs due-node))))))
+
+  (testing "UAT-2: <select> elements explicitly mark matching <option> :selected boolean"
+    (let [s-rich (make-ready-state (seed-with-tasks-and-labels))
+          ;; Task modal opened from Doing column marks col-doing :selected true and others :selected false
+          s-create-doing (:state (actions/apply-action s-rich [:modal/open-create-task "col-doing"] {}))
+          col-select (find-by-testid (modals/render s-create-doing) "select-task-column")
+          col-opts (option-selected-map col-select)]
+      (is (= {"col-todo" false "col-doing" true "col-done" false} col-opts))
+      ;; List view filter-column, filter-sort-by, filter-sort-dir <option> :selected
+      (let [s-filt (-> s-rich
+                       (actions/apply-action [:filter/set-column "col-doing"] {}) :state
+                       (actions/apply-action [:filter/set-sort-by :urgency] {}) :state
+                       (actions/apply-action [:filter/set-sort-dir :desc] {}) :state)
+            list-tree (list-view/render s-filt)
+            fcol-opts (option-selected-map (find-by-testid list-tree "filter-column"))
+            fsort-opts (option-selected-map (find-by-testid list-tree "filter-sort-by"))
+            fdir-opts (option-selected-map (find-by-testid list-tree "filter-sort-dir"))
+            default-fcol-opts (option-selected-map (find-by-testid (list-view/render s-rich) "filter-column"))]
+        (is (= {"" false "col-todo" false "col-doing" true "col-done" false} fcol-opts))
+        (is (= {"" true "col-todo" false "col-doing" false "col-done" false} default-fcol-opts))
+        (is (true? (get fsort-opts "urgency")))
+        (is (false? (get fsort-opts "created-at")))
+        (is (= {"asc" false "desc" true} fdir-opts)))
+      ;; Delete column modal select-migrate-col <option> :selected
+      (let [s-del (-> s-rich
+                      (actions/apply-action [:modal/open-delete-column "col-todo"] {}) :state
+                      (actions/apply-action [:modal/set-delete-col-target "col-done"] {}) :state)
+            mig-opts (option-selected-map (find-by-testid (modals/render s-del) "select-migrate-col"))]
+        (is (= {"col-doing" false "col-done" true} mig-opts)))))
+
+  (testing "UAT-3: label-color-palette and suggest-label-color avoid used and previous colors"
+    (is (sequential? state/label-color-palette))
+    (is (>= (count state/label-color-palette) 2))
+    (is (every? schema/valid-hex-color? state/label-color-palette))
+    (let [db0 (db/seed-db)
+          first-color (first state/label-color-palette)
+          db1 (get-in (domain/create-label db0 {:name "L1" :color first-color} {:id "lbl-u1"}) [:ok :db])
+          suggested (state/suggest-label-color db1 first-color {})]
+      (is (schema/valid-hex-color? suggested))
+      (is (not= first-color suggested))
+      ;; With :color-fn DI receiving candidate pool
+      (is (= "#10b981" (state/suggest-label-color db1 first-color {:color-fn (constantly "#10b981")})))
+      ;; Exhausting all palette colors still avoids prev-color
+      (let [db-full (reduce-kv
+                     (fn [d idx c]
+                       (get-in (domain/create-label d {:name (str "C" idx) :color c} {:id (str "lbl-f-" idx)}) [:ok :db]))
+                     db0
+                     (vec state/label-color-palette))
+            suggested-full (state/suggest-label-color db-full first-color {})]
+        (is (schema/valid-hex-color? suggested-full))
+        (is (not= first-color suggested-full)))
+      ;; Non-string prev-color, non-fn :color-fn, and invalid :color-fn return fall back safely to palette
+      (is (schema/valid-hex-color? (state/suggest-label-color db1 123 {})))
+      (is (schema/valid-hex-color? (state/suggest-label-color db1 "#38bdf8" {:color-fn "not-a-fn"})))
+      (is (some #{(state/suggest-label-color db1 "#38bdf8" {:color-fn (constantly "invalid-hex")})}
+                state/label-color-palette))
+      (is (some #{(state/suggest-label-color db1 "#38bdf8" {:color-fn (constantly nil)})}
+                state/label-color-palette))))
+
+  (testing "UAT-3: actions suggest new label color on :nav/set-view :labels, :label-form/submit, and :label-form/cancel"
+    (let [s0 (make-ready-state)
+          prev-col (get-in s0 [:label-form :color])
+          ;; 1. :nav/set-view :labels suggests color when in :create mode with blank name
+          s-nav-di (:state (actions/apply-action s0 [:nav/set-view :labels] {:color-fn (fn [cands] (last cands))}))
+          s-nav-rand (:state (actions/apply-action s0 [:nav/set-view :labels] {}))
+          ;; Does NOT overwrite when user already typed a name
+          s-typed (-> s0
+                      (actions/apply-action [:label-form/set-field :name "WIP"] {}) :state
+                      (actions/apply-action [:label-form/set-field :color "#123456"] {}) :state)
+          s-nav-keep (:state (actions/apply-action s-typed [:nav/set-view :labels] {}))]
+      (is (schema/valid-hex-color? (get-in s-nav-di [:label-form :color])))
+      (is (not= prev-col (get-in s-nav-di [:label-form :color])))
+      (is (schema/valid-hex-color? (get-in s-nav-rand [:label-form :color])))
+      (is (not= prev-col (get-in s-nav-rand [:label-form :color])))
+      (is (= "#123456" (get-in s-nav-keep [:label-form :color])))
+
+      ;; 2. :label-form/submit suggests a different valid color after creation
+      (let [s-sub-in (-> s-nav-di
+                         (actions/apply-action [:label-form/set-field :name "Backend"] {}) :state
+                         (actions/apply-action [:label-form/set-field :color "#f43f5e"] {}) :state)
+            r-sub-di (actions/apply-action s-sub-in [:label-form/submit]
+                                           {:id "lbl-be" :color-fn (fn [cands] (first (remove #{"#f43f5e"} cands)))})
+            r-sub-rand (actions/apply-action s-sub-in [:label-form/submit] {:id "lbl-be2"})]
+        (is (= :save (get-in r-sub-di [:effect :type])))
+        (is (schema/valid-hex-color? (get-in r-sub-di [:state :label-form :color])))
+        (is (not= "#f43f5e" (get-in r-sub-di [:state :label-form :color])))
+        (is (schema/valid-hex-color? (get-in r-sub-rand [:state :label-form :color])))
+        (is (not= "#f43f5e" (get-in r-sub-rand [:state :label-form :color]))))
+
+      ;; 3. :label-form/cancel suggests a valid color different from current form color
+      (let [s-edit (-> s0
+                       (actions/apply-action [:label-form/set-field :color "#f43f5e"] {}) :state)
+            s-can-di (:state (actions/apply-action s-edit [:label-form/cancel]
+                                                   {:color-fn (fn [cands] (first (remove #{"#f43f5e"} cands)))}))
+            s-can-rand (:state (actions/apply-action s-edit [:label-form/cancel] {}))]
+        (is (= :create (get-in s-can-di [:label-form :mode])))
+        (is (schema/valid-hex-color? (get-in s-can-di [:label-form :color])))
+        (is (not= "#f43f5e" (get-in s-can-di [:label-form :color])))
+        (is (schema/valid-hex-color? (get-in s-can-rand [:label-form :color])))
+        (is (not= "#f43f5e" (get-in s-can-rand [:label-form :color]))))))
+
+  (testing "UAT-4: state/format-timestamp and created-at/updated-at rendering in list-view and modals"
+    (is (= "" (state/format-timestamp nil)))
+    (is (= "" (state/format-timestamp "")))
+    (is (= "" (state/format-timestamp "   ")))
+    (is (= "" (state/format-timestamp "not-a-timestamp")))
+    (is (some? (re-matches #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
+                           (state/format-timestamp "2026-12-14T09:30:00.000Z"))))
+    (is (some? (re-matches #"\d{4}-01-0[12] \d{2}:05"
+                           (state/format-timestamp "2026-01-02T00:05:00.000Z"))))
+    (let [s-rich (make-ready-state (seed-with-tasks-and-labels))
+          list-tree (list-view/render s-rich)
+          created-node (find-by-testid list-tree "task-created-at-tsk-1")
+          s-edit (:state (actions/apply-action s-rich [:modal/open-edit-task "tsk-1"] {}))
+          edit-tree (modals/render s-edit)
+          modal-created (find-by-testid edit-tree "task-modal-created-at")
+          modal-updated (find-by-testid edit-tree "task-modal-updated-at")
+          s-create (:state (actions/apply-action s-rich [:modal/open-create-task nil] {}))
+          create-tree (modals/render s-create)]
+      (is (some? created-node))
+      (is (some? (re-find #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}" (hiccup-text created-node))))
+      (is (some? modal-created))
+      (is (some? (re-find #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}" (hiccup-text modal-created))))
+      (is (some? modal-updated))
+      (is (some? (re-find #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}" (hiccup-text modal-updated))))
+      (is (nil? (find-by-testid create-tree "task-modal-created-at")))
+      (is (nil? (find-by-testid create-tree "task-modal-updated-at"))))))

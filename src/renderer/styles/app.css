@@ -19,3 +19,12 @@ body {
     "Yu Gothic UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+
+input[type="date"] {
+  color-scheme: dark;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.75;
+}

@@ -88,8 +88,15 @@
       (with-save (assoc state :db (get-in res [:ok :db]) :drag state/default-drag))
       (no-effect (assoc state :drag state/default-drag)))))
 
-(defn- act-set-view [state _ a1 _ _]
-  (no-effect (assoc state :view a1)))
+(defn- act-set-view [state opts a1 _ _]
+  (let [s1 (assoc state :view a1)
+        form (:label-form s1)]
+    (if (and (= :labels a1)
+             (= :create (:mode form))
+             (str/blank? (str (:name form))))
+      (no-effect (assoc-in s1 [:label-form :color]
+                           (state/suggest-label-color (:db s1) (:color form) opts)))
+      (no-effect s1))))
 
 (defn- act-open-create-task [state _ a1 _ _]
   (no-effect (assoc state :modal
@@ -201,14 +208,14 @@
 (defn- act-open-delete-label [state _ a1 _ _]
   (no-effect (assoc state :modal {:type :delete-label :label-id a1 :error nil})))
 
-(defn- act-confirm-delete-label [state _ _ _ _]
+(defn- act-confirm-delete-label [state opts _ _ _]
   (let [label-id (get-in state [:modal :label-id])]
     (commit-tx state [:modal :error]
                (domain/delete-label (:db state) label-id)
                (fn [s _]
                  (let [s1 (-> s (assoc :modal nil) (update-in [:filters :label-ids] disj label-id))]
                    (if (= label-id (get-in s1 [:label-form :label-id]))
-                     (assoc s1 :label-form state/default-label-form)
+                     (assoc s1 :label-form (state/new-label-form (:db s1) (get-in s1 [:label-form :color]) opts))
                      s1))))))
 
 (defn- act-close-modal [state _ _ _ _]
@@ -291,8 +298,9 @@
                       {:mode :edit :label-id a1 :name (:name lbl) :color (:color lbl) :error nil}))
     (no-effect state)))
 
-(defn- act-label-cancel [state _ _ _ _]
-  (no-effect (assoc state :label-form state/default-label-form)))
+(defn- act-label-cancel [state opts _ _ _]
+  (no-effect (assoc state :label-form
+                    (state/new-label-form (:db state) (get-in state [:label-form :color]) opts))))
 
 (defn- act-label-submit [state opts _ _ _]
   (let [form (:label-form state)
@@ -301,7 +309,7 @@
               (domain/update-label (:db state) (:label-id form) input)
               (domain/create-label (:db state) input (resolve-opts opts)))]
     (commit-tx state [:label-form :error] res
-               (fn [s _] (assoc s :label-form state/default-label-form)))))
+               (fn [s _] (assoc s :label-form (state/new-label-form (:db s) (:color form) opts))))))
 
 (def ^:private action-handlers
   {:nav/set-view                    act-set-view
@@ -378,7 +386,7 @@
            :modal nil
            :notice nil
            :filters state/default-filters
-           :label-form state/default-label-form
+           :label-form (state/new-label-form db-val (get-in state [:label-form :color]) {})
            :drag state/default-drag
            :save-state {:status :idle
                         :epoch next-epoch

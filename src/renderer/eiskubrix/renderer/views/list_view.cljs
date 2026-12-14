@@ -5,6 +5,18 @@
             [eiskubrix.renderer.views.ui :as ui]
             [eiskubrix.shared.db :as db]))
 
+(def ^:private sort-by-options
+  [["created-at" "作成日"]
+   ["due-date" "期限"]
+   ["urgency" "緊急度"]
+   ["importance" "重要度"]
+   ["custom-metric" "独自 Z"]
+   ["title" "タイトル"]])
+
+(def ^:private sort-dir-options
+  [["asc" "昇順"]
+   ["desc" "降順"]])
+
 (defn- render-task-row [db-val cols-by-id labels-by-id task]
   (let [col (get cols-by-id (:column-id task))
         done? (boolean (:is-done col))
@@ -66,7 +78,10 @@
        (:title task)]
       (when-not (str/blank? (str (:description task)))
         [:div {:class ["text-xs" "text-zinc-400" "mt-0.5" "truncate"]}
-         (:description task)])]
+         (:description task)])
+      [:div {:data-testid (str "task-created-at-" task-id)
+             :class ["text-[11px]" "font-mono" "text-zinc-500" "mt-0.5"]}
+       (str "作成 " (state/format-timestamp (:created-at task)))]]
      (into [:div {:class ["flex" "items-center" "gap-2" "flex-wrap" "justify-end"]}]
            right-items)]))
 
@@ -80,7 +95,10 @@
         labels (db/list-labels db-val)
         labels-by-id (into {} (map (juxt :id identity) labels))
         total-count (count (db/list-tasks db-val))
-        vis-tasks (state/visible-tasks state)]
+        vis-tasks (state/visible-tasks state)
+        sel-col (or (:column-id filters) "")
+        sel-sort (name (or (:sort-by filters) :created-at))
+        sel-dir (name (or (:sort-dir filters) :asc))]
     [:section {:data-testid "list-view" :class ["flex" "flex-col" "gap-4"]}
      [:div {:class ["flex" "items-center" "justify-between" "gap-3" "flex-wrap"]}
       [:div {:class ["flex" "items-center" "gap-3"]}
@@ -110,29 +128,30 @@
                              "focus:outline-none" "focus:border-cyan-400/60"]}]
             (into [:select {:data-testid "filter-column"
                             :aria-label "列フィルタ"
-                            :value (or (:column-id filters) "")
+                            :value sel-col
                             :on {:change [[:filter/set-column :event/target-value]]}
                             :class ui/select-cls}
-                   [:option {:key "" :value ""} "すべての列"]]
-                  (mapv (fn [c] [:option {:key (:id c) :value (:id c)} (:name c)]) cols))
-            [:select {:data-testid "filter-sort-by"
-                      :aria-label "ソート項目"
-                      :value (name (or (:sort-by filters) :created-at))
-                      :on {:change [[:filter/set-sort-by :event/target-value]]}
-                      :class ui/select-cls}
-             [:option {:value "created-at"} "作成日"]
-             [:option {:value "due-date"} "期限"]
-             [:option {:value "urgency"} "緊急度"]
-             [:option {:value "importance"} "重要度"]
-             [:option {:value "custom-metric"} "独自 Z"]
-             [:option {:value "title"} "タイトル"]]
-            [:select {:data-testid "filter-sort-dir"
-                      :aria-label "ソート順"
-                      :value (name (or (:sort-dir filters) :asc))
-                      :on {:change [[:filter/set-sort-dir :event/target-value]]}
-                      :class ui/select-cls}
-             [:option {:value "asc"} "昇順"]
-             [:option {:value "desc"} "降順"]]
+                   [:option {:key "" :value "" :selected (= "" sel-col)} "すべての列"]]
+                  (mapv (fn [c]
+                          [:option {:key (:id c) :value (:id c) :selected (= (:id c) sel-col)}
+                           (:name c)])
+                        cols))
+            (into [:select {:data-testid "filter-sort-by"
+                            :aria-label "ソート項目"
+                            :value sel-sort
+                            :on {:change [[:filter/set-sort-by :event/target-value]]}
+                            :class ui/select-cls}]
+                  (mapv (fn [[v lbl]]
+                          [:option {:key v :value v :selected (= v sel-sort)} lbl])
+                        sort-by-options))
+            (into [:select {:data-testid "filter-sort-dir"
+                            :aria-label "ソート順"
+                            :value sel-dir
+                            :on {:change [[:filter/set-sort-dir :event/target-value]]}
+                            :class ui/select-cls}]
+                  (mapv (fn [[v lbl]]
+                          [:option {:key v :value v :selected (= v sel-dir)} lbl])
+                        sort-dir-options))
             [:label {:class ["inline-flex" "items-center" "gap-1.5" "text-xs" "text-zinc-300" "px-1.5" "cursor-pointer"]}
              [:input {:data-testid "filter-show-done"
                       :type "checkbox"

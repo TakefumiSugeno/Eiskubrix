@@ -4,8 +4,8 @@
             [eiskubrix.renderer.views.ui :as ui]
             [eiskubrix.shared.db :as db]))
 
-(defn- render-col-option [c]
-  [:option {:key (:id c) :value (:id c)} (:name c)])
+(defn- render-col-option [selected-id c]
+  [:option {:key (:id c) :value (:id c) :selected (= (:id c) selected-id)} (:name c)])
 
 (defn- render-coord-input [label-text dot-class testid field-key val-num]
   [:div
@@ -55,15 +55,16 @@
                         :value (:column-id fields)
                         :on {:change [[:modal/set-task-field :column-id :event/target-value]]}
                         :class (conj ui/select-cls "w-full")}]
-              (mapv render-col-option cols))]
+              (mapv #(render-col-option (:column-id fields) %) cols))]
        [:div
         [:label {:class ["block" "text-xs" "text-zinc-400" "mb-1"]} "期限 (YYYY-MM-DD)"]
         [:input {:data-testid "input-task-due"
-                 :type "text"
+                 :type "date"
                  :value (:due-date fields)
-                 :placeholder "2026-12-24"
-                 :on {:input [[:modal/set-task-field :due-date :event/target-value]]}
-                 :class (conj ui/input-cls "font-mono")}]]]
+                 :on {:input [[:modal/set-task-field :due-date :event/target-value]]
+                      :change [[:modal/set-task-field :due-date :event/target-value]]
+                      :click [[:ui/show-picker]]}
+                 :class (conj ui/input-cls "font-mono" "cursor-pointer")}]]]
       (when (seq labels)
         [:div
          [:label {:class ["block" "text-xs" "text-zinc-400" "mb-1.5"]} "ラベル"]
@@ -80,6 +81,13 @@
        (render-coord-input "緊急度 (0-100)" "text-rose-400" "input-task-urgency" :urgency (:urgency fields))
        (render-coord-input "重要度 (0-100)" "text-cyan-400" "input-task-importance" :importance (:importance fields))
        (render-coord-input "独自 Z (0-100)" "text-violet-400" "input-task-custom" :custom-metric (:custom-metric fields))]
+      (when-let [task (and (= :edit (:mode modal)) (db/get-task db-val (:task-id modal)))]
+        [:div {:class ["flex" "items-center" "justify-between" "gap-3" "text-[11px]" "font-mono"
+                       "text-zinc-500" "pt-1" "border-t" "border-white/10"]}
+         [:span {:data-testid "task-modal-created-at"}
+          (str "作成: " (state/format-timestamp (:created-at task)))]
+         [:span {:data-testid "task-modal-updated-at"}
+          (str "更新: " (state/format-timestamp (:updated-at task)))]])
       (ui/error-box "task-form-error" (:error modal))
       [:div {:class ["flex" "justify-end" "gap-2" "pt-2"]}
        [:button {:type "button"
@@ -160,7 +168,7 @@
                                 :value (or (:target-col-id modal) "")
                                 :on {:change [[:modal/set-delete-col-target :event/target-value]]}
                                 :class (conj ui/select-cls "w-full")}]
-                      (mapv render-col-option other-cols))])
+                      (mapv #(render-col-option (or (:target-col-id modal) "") %) other-cols))])
       :error-testid "delete-col-error"
       :error (:error modal)
       :cancel-testid "btn-cancel-delete-col"

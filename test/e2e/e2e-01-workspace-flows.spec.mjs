@@ -87,6 +87,10 @@ test("E2E-01: first launch zero-state, labels, task list/filters/toggle, kanban 
     await window
       .getByTestId("input-task-desc")
       .fill("Implement list and kanban");
+    await expect(window.getByTestId("input-task-due")).toHaveAttribute(
+      "type",
+      "date",
+    );
     await window.getByTestId("input-task-due").fill("2026-12-24");
     await window.getByTestId("input-task-urgency").fill("90");
     await window.getByTestId("input-task-importance").fill("85");
@@ -109,6 +113,9 @@ test("E2E-01: first launch zero-state, labels, task list/filters/toggle, kanban 
     });
     await expect(taskRow1).toBeVisible();
     await expect(taskRow1).toContainText("EditedTemp");
+    await expect(
+      taskRow1.locator('[data-testid^="task-created-at-"]'),
+    ).toHaveText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
 
     // Create a temporary task, edit it, and delete it
     await window.getByTestId("btn-new-task").click();
@@ -119,6 +126,12 @@ test("E2E-01: first launch zero-state, labels, task list/filters/toggle, kanban 
     });
     await expect(transientRow).toBeVisible();
     await transientRow.locator('[data-testid^="task-edit-"]').click();
+    await expect(window.getByTestId("task-modal-created-at")).toHaveText(
+      /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/,
+    );
+    await expect(window.getByTestId("task-modal-updated-at")).toHaveText(
+      /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/,
+    );
     await window.getByTestId("input-task-title").fill("Transient Edited");
     await window.getByTestId("btn-task-submit").click();
     const transientEditedRow = window.locator('[data-testid^="task-row-"]', {
@@ -172,9 +185,17 @@ test("E2E-01: first launch zero-state, labels, task list/filters/toggle, kanban 
     // Toggle completion on taskRow2 (moves to Done)
     await taskRow2.locator('[data-testid^="task-toggle-"]').click();
 
-    // 4. Navigate to Kanban view -> test real HTML5 D&D + directional buttons + column ops
+    // 4. Navigate to Kanban view -> verify column add-task preselects Doing, test real HTML5 D&D + directional buttons + column ops
     await window.getByTestId("nav-kanban").click();
     await expect(window.getByTestId("kanban-view")).toBeVisible();
+
+    await window.getByTestId("btn-kanban-add-task-col-doing").click();
+    await expect(window.getByTestId("task-modal")).toBeVisible();
+    await expect(window.getByTestId("select-task-column")).toHaveValue(
+      "col-doing",
+    );
+    await window.getByTestId("btn-task-cancel").click();
+    await expect(window.getByTestId("task-modal")).toBeHidden();
 
     const todoCol = window.getByTestId("kanban-col-col-todo");
     const doingDropzone = window.getByTestId("kanban-col-dropzone-col-doing");
