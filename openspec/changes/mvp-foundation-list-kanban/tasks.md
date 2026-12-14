@@ -26,8 +26,8 @@
 
 ## 5. DoD 一括検証と Apply 完了時 Verify
 
-- [ ] 5.1 全単体・結合・E2E テストとカバレッジ・JUnit XML 出力（`test/TestResults/`）、フォーマット/静的解析エラー 0 件を一括確認する
-- [ ] 5.2 `se-reviewer` による Apply 完了時 Verify（`- **フェーズ**: apply-verify`）で `LGTM: true` を取得し、Gate 2 通過後に UAT サマリをユーザーへ提示する
+- [x] 5.1 全単体・結合・E2E テストとカバレッジ・JUnit XML 出力（`test/TestResults/`）、フォーマット/静的解析エラー 0 件を一括確認する
+- [x] 5.2 `se-reviewer` による Apply 完了時 Verify（`- **フェーズ**: apply-verify`）で `LGTM: true` を取得し、Gate 2 通過後に UAT サマリをユーザーへ提示する
 
 ## Workflow follow-up
 

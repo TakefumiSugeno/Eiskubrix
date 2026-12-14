@@ -2352,3 +2352,65 @@ Adversarial QA Group 4 Cycle 2: total=16, red=0, green=16
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過・コミット後、Group 5（DoD・Verify）へ
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply-verify / group-5
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply-verify
+- **タスク**: Group 5 (Apply 完了時 Verify)
+- **レビュアー**: se (se-reviewer)
+- **使用プロトコル**: .agents/skills/sdd-apply/references/verify-fallback.md
+- **対象成果物**: `openspec/changes/mvp-foundation-list-kanban/{.openspec.yaml,proposal.md,design.md,test_plan.md,tasks.md,reviews.md}`, `openspec/changes/mvp-foundation-list-kanban/specs/{local-persistence,task-management,kanban-board,label-management}/spec.md`, `openspec/specs/`, `src/{shared,main,preload,renderer}/`, `test/{unit,integration,e2e,runner}/`, `test/TestResults/{cljs-junit.xml,node-junit.xml,e2e-junit.xml,coverage/cobertura-coverage.xml,coverage/lcov.info}`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1: Completeness（網羅性：全タスク・全 4 仕様・全 17 Scenario および削除/リネーム要件の検証）
+
+- **確認内容・回答**:
+  `tasks.md` の Group 1〜4（`1.1`〜`4.3`）はすべて `[x]` 完了済み、`5.1`（DoD 一括検証）はコミット `a203820` 上でエビデンス出力まで完了、`5.2` は本 `apply-verify` の `LGTM: true` および Gate 2 通過後に `[x]` 更新予定であることを確認した。4 仕様（`local-persistence`, `task-management`, `kanban-board`, `label-management`）の全 11 要件・全 17 Scenario はすべて実装および単体・結合・E2E テストへ漏れなくマッピングされている。`REMOVED` / `RENAMED` 要件の残存は 0 件。
+- **確認根拠**: `openspec/changes/mvp-foundation-list-kanban/tasks.md` L1-34, `openspec/changes/mvp-foundation-list-kanban/specs/*/spec.md`
+
+### 設問2: Correctness（正確性：実装マッピング・DoD 基準・C0/C1/C2・JUnit XML・Skip 0 件の検証）
+
+- **確認内容・回答**:
+  JUnit XML 3 件（`cljs-junit.xml` 37 tests, `node-junit.xml` 6 tests, `e2e-junit.xml` 3 tests — いずれも failures 0 / errors 0 / skipped 0）と `c8` カバレッジ実測値（All files C0 97.82% / C1 89.54%、`src/shared/` C0 98.50% / C1 87.97%、`src/main/` C0 96.79% / C1 86.66%、`src/preload/` 100%/100%、`src/renderer/` C0 96.64%〜98.25% / C1 90.90%〜91.98%）、C2 デシジョンテーブル `DT-01`〜`DT-18` 100% 網羅、skip・空 `catch` 0 件を直接照合して基準達成を確認した。
+- **確認根拠**: `test/TestResults/{cljs-junit.xml,node-junit.xml,e2e-junit.xml}`, `test/TestResults/coverage/{cobertura-coverage.xml,lcov.info}`, `test/unit/eiskubrix/shared_domain_test.cljs`, `test/integration/eiskubrix/main_storage_ipc_test.cljs`
+
+### 設問3: Coherence（一貫性：`design.md` アーキテクチャ・IPC 契約・EDN パーサ・`sandbox: true`・Tailwind v4 規約との整合）
+
+- **確認内容・回答**:
+  `cljs.tools.reader.edn/read`（`{:eof ::eof :readers {} :default nil}`）＋ `schema/validate-snapshot` 投入前検証、`sandbox: true, contextIsolation: true, nodeIntegration: false`・`will-navigate`/`setWindowOpenHandler`・純粋 `electron` Preload・厳格 CSP、IPC 4 チャネル契約・直列合流キュー・`stderr` 構造化 JSON 診断・Renderer `:epoch`/`:revision` 照合、および Tailwind CSS v4 静的クラスリテラル規約（動的結合 0 件）のすべてが `design.md` と一貫していることを確認した。
+- **確認根拠**: `src/shared/eiskubrix/shared/{codec,schema}.cljs`, `src/main/eiskubrix/main/{core,ipc,storage}.cljs`, `src/preload/index.cjs`, `src/renderer/index.html`, `src/renderer/styles/app.css`, `src/renderer/eiskubrix/renderer/actions.cljs`
+
+### 設問4: メイン仕様 SSoT 整合とロールバック安全性
+
+- **確認内容・回答**:
+  `openspec/specs/` はグリーンフィールド（`.gitkeep` のみ）であり既存恒久仕様との競合なし。トピックブランチ上の新規構築のため障害時は `git revert` でデータ・仕様を破壊せず安全に巻き戻せる。ユーザーデータも非破壊検疫・一意 `.tmp`→`rename`・重複回避 `.bak` 退避＋ロールバック復元により保全性が担保されている。
+- **確認根拠**: `openspec/specs/.gitkeep`, `openspec/changes/mvp-foundation-list-kanban/{proposal.md,design.md}`, `src/main/eiskubrix/main/storage.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（Apply 完了時 Verify フェーズのため。Group 1〜4 すべての Adversarial QA 記録は `reviews.md` 内で堅牢性確認済み）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: `.agents/skills/sdd-apply/references/verify-fallback.md` の全 4 観点において CRITICAL・WARNING・Not verified 該当事項 0 件。既存の保留申し送り `[HOLD-01]` および `[HOLD-02]` を次段へ継続引き継ぎとする）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: [HOLD-01] Post-MVP 運用硬化項目（ファイルログローテーション・二重起動排他ロック・ウィンドウ終了時確認ダイアログ・5.5s 遅延ゾンビ I/O テスト） / [HOLD-02] `main` ビルドの `.shadow-cljs` ランタイム依存および `src/preload/index.cjs` 相対参照の将来パッケージ化対応
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・tasks.md Group 5 [x] 更新後、UAT へ
