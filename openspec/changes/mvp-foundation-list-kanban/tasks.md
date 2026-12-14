@@ -20,9 +20,9 @@
 
 ## 4. Replicant UI（Obsidian Spatial Minimal・4 機能ビュー）
 
-- [ ] 4.1 [qa-tester Red] `test_plan.md` の `UT-09`〜`UT-10`（Replicant 状態/描画のゼロステート・フィルタ 0 件・作成非表示通知・空列・ラベル削除フィルタ整合）およびコア E2E 2 本（`E2E-01`: 初回起動→ラベル/タスク/フィルタ/カンバン実 HTML5 D&D＋方向ボタン移動・列編集→再起動復元、`E2E-02`: 破損 EDN 回復＆保存エラー再試行）を先行 Red 実装し、失敗することを確認する
-- [ ] 4.2 [pg-implementer Green/Refactor] `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`・各 Replicant ビュー（Obsidian Spatial Minimal デザイン、タスクリスト、カンバン実 HTML5 D&D＋方向ボタン移動・列編集/削除移送モーダル、ラベル管理、破損回復画面、保存失敗再試行バナー）・Tailwind CSS v4 スタイルを実装し、`UT-09`〜`UT-10`・`E2E-01`〜`E2E-02` 全件 Pass かつ `renderer/{state,actions,views/*}.cljs` 差分 C0 90%+ / C1 85%+ を達成する（`renderer/core.cljs` の DOM マウント配線は E2E で検証）
-- [ ] 4.3 Group 4 の `pg-reviewer` / `qa-reviewer`（および設計変更時は `se-reviewer`）レビューと Gate 2 を通過しコミットする
+- [x] 4.1 [qa-tester Red] `test_plan.md` の `UT-09`〜`UT-10`（Replicant 状態/描画のゼロステート・フィルタ 0 件・作成非表示通知・空列・ラベル削除フィルタ整合）およびコア E2E 2 本（`E2E-01`: 初回起動→ラベル/タスク/フィルタ/カンバン実 HTML5 D&D＋方向ボタン移動・列編集→再起動復元、`E2E-02`: 破損 EDN 回復＆保存エラー再試行）を先行 Red 実装し、失敗することを確認する
+- [x] 4.2 [pg-implementer Green/Refactor] `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`・各 Replicant ビュー（Obsidian Spatial Minimal デザイン、タスクリスト、カンバン実 HTML5 D&D＋方向ボタン移動・列編集/削除移送モーダル、ラベル管理、破損回復画面、保存失敗再試行バナー）・Tailwind CSS v4 スタイルを実装し、`UT-09`〜`UT-10`・`E2E-01`〜`E2E-02` 全件 Pass かつ `renderer/{state,actions,views/*}.cljs` 差分 C0 90%+ / C1 85%+ を達成する（`renderer/core.cljs` の DOM マウント配線は E2E で検証）
+- [x] 4.3 Group 4 の `pg-reviewer` / `qa-reviewer`（および設計変更時は `se-reviewer`）レビューと Gate 2 を通過しコミットする
 
 ## 5. DoD 一括検証と Apply 完了時 Verify
 

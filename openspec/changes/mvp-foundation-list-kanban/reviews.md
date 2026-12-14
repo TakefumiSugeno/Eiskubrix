@@ -2062,3 +2062,293 @@ Adversarial QA Cycle 3: Total 10, Bugs detected 0, Robust 10 (ATK-01, ATK-04, AT
 - **保留指摘（申し送り）**: なし
 - **解消済み保留タグ**: なし
 - **次のアクション**: Gate 2 通過・コミット後、Group 4 へ
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-4 / cycle-1 (pg)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 4 (Replicant UI — Obsidian Spatial Minimal・4 機能ビュー)
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`, `src/renderer/eiskubrix/renderer/views/{root,list_view,kanban_view,labels_view,modals}.cljs`, `src/renderer/styles/app.css`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2-1 & §2-2）: 暗黙の前提・例外握りつぶし
+
+- **確認内容・回答**:
+  (1) `reset-workspace!` の `when-let` による EDN 復元エラー無言黙殺、および `open-data-folder!` の `(false? ...)` 判定による `nil`/`{}` 応答黙殺・`err-msg` の空文字未フォールバック、(2) `apply-ready-db` が `:save-state` の `:revision` を `0` へリセットすることによる旧セッション遅延保存応答との競合（`:epoch` 欠如）、(3) `normalize-task-field` の即時数値パースによる `<input type="number">` での `-1` 等手入力阻害、(4) `hidden-created` 通知のカンバンビュー未対応およびビュー別可視判定不整合、(5) モーダル連打時の `:modal :type` ガード欠如、`kanban_view` の `:dragover`/`:drop` 二重登録、`core.cljs` の API メソッド確認不足を検出した。
+- **確認根拠**: `src/renderer/eiskubrix/renderer/actions.cljs` L22-27, L103-200, L351-365, L396-417, L452-470, `src/renderer/eiskubrix/renderer/views/{kanban_view,list_view,modals}.cljs`, `src/renderer/eiskubrix/renderer/core.cljs` L78
+
+### 設問2（§3-1 & §3-2）: 30%コード削減・簡素化および Tailwind v4 チェック
+
+- **確認内容・回答**:
+  Tailwind CSS v4 動的クラス結合は 0 件（完全準拠）。コード削減案として、`actions.cljs` の 38 個の 5 引数 `act-*` 関数＋`action-handlers` 二重定義を `commit-tx` 共通化と簡潔ディスパッチへ集約し、View 群の重複静的クラス配列・ラベルチップ・ラベルフィルタトグル・削除確認モーダル・方向ボタンを `views/ui.cljs` 共有部品へ統合することで約 30% 削減可能。
+- **確認根拠**: `src/renderer/eiskubrix/renderer/actions.cljs` L77-337, `src/renderer/eiskubrix/renderer/views/*.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `reset-workspace!` / `open-data-folder!` におけるエラー握りつぶしの修正
+
+- **内容**: `reset-workspace!` の `codec/edn->db` 失敗時に `:recovery` へエラー反映し、`open-data-folder!` は `(when-not (true? ...))` と `err-msg` 空白フォールバックへ修正する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: 復旧導線での異常隠蔽による UI 無反応を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘2: リロード/リセット時の `:save-state` 世代競合（`:epoch` 導入）
+
+- **内容**: `:save-state` に `:epoch` を導入し `apply-ready-db` でインクリメント、応答到着時に世代不一致なら無視する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 旧ワークスペース遅延保存応答による新セッション汚染・`:saving` 固着を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘3: 座標入力の送信時パース化による手入力破壊解消
+
+- **内容**: `:modal/set-task-field` では入力文字列を保持し、送信時の `build-task-input` で数値パースする。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: `-1` 等のキーボード入力途中で入力文字が消去される問題を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘4: `hidden-created` 通知のカンバンビュー対応およびビュー別可視判定の整合
+
+- **内容**: `kanban_view.cljs` でも `hidden-created-notice` を描画し、`:kanban` ビュー時は `[:keyword :label-ids]` で可視判定する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: カンバン作成時のフィードバック欠落とリスト遷移時の誤通知を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘5: モーダル連打ガード、D&D `dragover`/`drop` 二重発火解消、および API メソッド検証追加
+
+- **内容**: 全モーダル操作の先頭で `:modal :type` を検証、`kanban_view` の重複 `:dragover`/`:drop` を `dropzone` へ一本化、`core.cljs` で必須 API メソッドを検証する。
+- **重要度**: Minor
+- **対応方針**: 採用
+- **理由**: 二重クリック耐性・D&D 整合・IPC 防御強化のため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘6: `actions.cljs` のハンドラ集約と View 群の共有部品化（約 30% 削減）
+
+- **内容**: `commit-tx` 共通化、`views/ui.cljs` による共有静的クラス・ラベルチップ・削除確認ダイアログ・方向ボタン `mapv` 化を行う。
+- **重要度**: Suggestion
+- **対応方針**: 採用
+- **理由**: コード量削減と保守性向上のため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-4 / cycle-1 (qa)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 4 (Replicant UI・コア E2E 2 本)
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`, `src/renderer/eiskubrix/renderer/views/{root,list_view,kanban_view,labels_view,modals}.cljs`, `test/unit/eiskubrix/renderer_ui_test.cljs`, `test/e2e/{smoke,e2e-01-workspace-flows,e2e-02-recovery-and-retry}.spec.mjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: テスト品質・ミューテーション死角・E2E 待機・破壊テスト結果
+
+- **確認内容・回答**:
+  期待値計算のコピペ型トートロジーはなくモック境界も適切だが、(1) フィルタ中カンバン移動の `:visible-task-ids` 検証・タスクバリデーション具体的 `:code`/`:field`・`apply-save-result` 部分成功 `:saving` 維持分岐の死角、(2) `e2e-01` の `btn-reset-filters` 実クリック・タスク/ラベル編集削除・再起動後属性復元・`app.close()` 前の `"Offline • Saved"` 待機不足、(3) `e2e-02` の読込時 OS I/O エラーシナリオ不足を検出した。さらに Adversarial QA で 10 ケース中 9 件のバグ（ソート値不正クラッシュ、モーダル二重/異種送信汚染、リロード後保存世代競合・`reset-workspace!` サイレント失敗・`:api nil` 同期例外、`delete-task`/`delete-label` モーダルエラー非描画）を検出した。
+- **確認根拠**: `src/renderer/eiskubrix/renderer/actions.cljs`, `src/renderer/eiskubrix/renderer/views/{list_view,modals}.cljs`, `test/unit/eiskubrix/renderer_ui_test.cljs`, `test/e2e/{e2e-01-workspace-flows,e2e-02-recovery-and-retry}.spec.mjs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.renderer.actions`, `eiskubrix.renderer.views.{list-view,modals}`
+- **破壊テストコード名**: 一時スクラッチ `adversarial-qa-group4.mjs`（実行後削除済み・`exists: false`）
+- **実行コマンド**: `pnpm test`, `node "<scratch>/adversarial-qa-group4.mjs"`
+- **実行判定**: バグ検出（Red / 落とせた）（全 10 ケース中 9 件検出）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 36 tests, 1206 assertions passed; Node Tests: 6 passed.
+c8 All files: 98.76% Stmts | 89.26% Branch
+Adversarial QA Group 4: total=10, red=9, green=1
+- ATK-01a/b: filter/set-sort-by nil & set-sort-dir 123 -> list-view/render throws Doesn't support name
+- ATK-02a/b: Double/cross-modal submit mutates :modal into broken {:error ...} map
+- ATK-03a/b/c: Stale save failure overwrites reloaded workspace; reset-workspace! drops corrupt EDN decode error; {:api nil} throws sync TypeError leaving :saving stuck
+- ATK-04a/b: modals/render omits :error for :delete-task and :delete-label modals
+- ATK-05: Robustness guard check GREEN
+```
+
+---
+
+## 3. 指摘事項
+
+### 指摘1: `filter/set-sort-by` / `filter/set-sort-dir` 不正値での `list-view/render` クラッシュ（ATK-01a/b）
+
+- **内容**: ソート項目・方向を許可セットでホワイトリスト検証し、`list_view.cljs` でも nil-safe に描画する。
+- **重要度**: Critical
+- **対応方針**: 採用
+- **理由**: UI 全体クラッシュに直結する破壊テスト失敗のため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘2: モーダル確定・フィールド操作の `:modal :type` ガード欠如（ATK-02a/b）
+
+- **内容**: 全モーダル操作の先頭で `(:type (:modal state))` を検証し、非該当時は `no-effect` とする。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 二重送信・異種モーダル汚染を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘3: `load-workspace!` / `reset-workspace!` と保存の世代競合・デコード失敗黙殺・IPC 同期例外（ATK-03a/b/c）
+
+- **内容**: `:save-state` に `:epoch` を導入、`reset-workspace!` デコード失敗時の `:recovery` エラー反映、および全 IPC 呼出の非同期ラップ保護を実装する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 非同期競合・復旧不能・`:saving` 固着を防ぐため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘4: `:delete-task` / `:delete-label` モーダルの `:error` 描画欠落（ATK-04a/b）
+
+- **内容**: `modals.cljs` に `delete-task-error` / `delete-label-error` 描画を追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: 削除エラーがユーザーへ一切表示されないため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+### 指摘5: 単体テストのミューテーション死角・E2E の保存待機および読込 I/O エラーシナリオ補強
+
+- **内容**: `renderer_ui_test.cljs` にフィルタ中カンバン移動・具体的 `:code`/`:field`・部分成功 `:saving` 維持・ATK-01〜04 回帰を追加し、`e2e-01` に `btn-reset-filters` 実クリック・編集削除・属性復元・`"Offline • Saved"` 待機、`e2e-02` に読込時 OS I/O エラーシナリオを追加する。
+- **重要度**: Major
+- **対応方針**: 採用
+- **理由**: ミューテーション耐性・フレーキー排除・全 17 Scenario 網羅のため。
+- **対応コミット**: Group 4 Cycle 2 修正で対応
+
+---
+
+## 4. 判定
+
+- **LGTM**: false
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: 対応後再レビュー
+
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-4 / cycle-2 (pg)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 4 Cycle 2
+- **レビュアー**: pg
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§2, §3)
+- **対象成果物**: `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`, `src/renderer/eiskubrix/renderer/views/{ui,root,list_view,kanban_view,labels_view,modals}.cljs`, `src/renderer/styles/app.css`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§2 & §3）: Cycle 1 指摘 1〜6 の解消確認および Tailwind v4・コード削減確認
+
+- **確認内容・回答**:
+  `:save-state` の `:epoch` 導入による異世代応答遮断、座標入力の送信時パース化、`ui/hidden-created-banner` のカンバン対応とビュー別可視判定、`with-modal` による全モーダル `:type` ガード、`kanban_view` の重複 `:dragover`/`:drop` 一本化、`core.cljs` の 4 必須 API メソッド検証、`hydrate-or-recover`・`call-ipc`・`open-data-folder!` エラー表面化、および `views/ui.cljs` 新設による重複部品・静的クラス統一（Tailwind v4 動的クラス結合 0 件）のすべてが適切に解消されたことを確認した。
+- **確認根拠**: `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`, `src/renderer/eiskubrix/renderer/views/{ui,root,list_view,kanban_view,labels_view,modals}.cljs`
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+対象外（QA Reviewer 担当）
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜6 の全件解消・Tailwind v4 準拠・堅牢性・コード品質基準達成を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 5（DoD・Verify）へ
+
+---
+
+# レビュー記録: mvp-foundation-list-kanban / apply / group-4 / cycle-2 (qa)
+
+- **日時**: 2026-12-14
+- **フェーズ**: apply
+- **タスク**: Group 4 Cycle 2
+- **レビュアー**: qa
+- **使用プロトコル**: openspec/templates/checklist_apply_impl.md (§1), checklist_apply_test.md
+- **対象成果物**: `src/renderer/eiskubrix/renderer/{state,actions,core}.cljs`, `src/renderer/eiskubrix/renderer/views/{ui,root,list_view,kanban_view,labels_view,modals}.cljs`, `test/unit/eiskubrix/renderer_ui_test.cljs`, `test/e2e/{smoke,e2e-01-workspace-flows,e2e-02-recovery-and-retry}.spec.mjs`
+
+---
+
+## 1. 挑戦的設問への回答（担当セクションのみ）
+
+### 設問1（§1〜§4）: Cycle 1 指摘 1〜5 の解消およびミューテーション・フレーキー確認
+
+- **確認内容・回答**:
+  `renderer_ui_test.cljs` の全 7 種不正タスク入力 `:code`/`:field` 検証・フィルタ有効時カンバン移動 `:visible-task-ids` 伝搬・`delete-task-error`/`delete-label-error` 描画・部分保存 `:saving` 維持・`ATK-01`〜`04` 回帰、および `e2e-01` の `btn-reset-filters` 実クリック・編集削除・属性復元・`"Offline • Saved"` 待機・最後 1 列単一期待、`e2e-02` の Part 4 読込時 OS I/O エラーシナリオ追加のすべてを確認した。トートロジー・ミューテーション死角・フレーキー要因はいずれも解消済み。
+- **確認根拠**: `test/unit/eiskubrix/renderer_ui_test.cljs` L1120-1343, `test/e2e/e2e-01-workspace-flows.spec.mjs` L58-315, `test/e2e/e2e-02-recovery-and-retry.spec.mjs` L156-189
+
+---
+
+## 2. Adversarial QA（破壊テスト実行結果）※Apply実装レビュー時のみ
+
+- **対象関数/モジュール**: `eiskubrix.renderer.{state,actions}`, `eiskubrix.renderer.views.{ui,root,list_view,kanban_view,labels_view,modals}`
+- **破壊テストコード名**: 一時スクラッチ `adversarial-qa-group4-cycle2.mjs`（実行後削除済み・`exists: false`）
+- **実行コマンド**: `pnpm test`, `node "<scratch>/adversarial-qa-group4-cycle2.mjs"`
+- **実行判定**: 堅牢性確認（Green / 落とせず）（全 16 ケース 0 件バグ検出）
+- **実行ログ要約**:
+
+```text
+CLJS Tests: 37 tests, 1327 assertions passed; Node Tests: 6 passed.
+c8 All files: 97.82% Stmts | 89.54% Branch | 91.61% Funcs
+Adversarial QA Group 4 Cycle 2: total=16, red=0, green=16
+(ATK-01a/b, ATK-02a/b, ATK-03a/b/c, ATK-04a/b, ATK-05, ATK-06a/b all GREEN)
+```
+
+---
+
+## 3. 指摘事項
+
+なし（理由: Cycle 1 指摘 1〜5 の全件解消・Adversarial QA 全 16 ケース堅牢性確認・`src/renderer/` C0 91%〜100% / C1 85.71%〜100% 達成を確認済み）
+
+---
+
+## 4. 判定
+
+- **LGTM**: true
+- **条件付きLGTM**: なし
+- **保留指摘（申し送り）**: なし
+- **解消済み保留タグ**: なし
+- **次のアクション**: Gate 2 通過・コミット後、Group 5（DoD・Verify）へ

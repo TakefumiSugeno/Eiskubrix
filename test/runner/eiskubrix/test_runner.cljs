@@ -5,7 +5,8 @@
             [eiskubrix.smoke-test]
             [eiskubrix.shared-codec-test]
             [eiskubrix.shared-domain-test]
-            [eiskubrix.main-storage-ipc-test]))
+            [eiskubrix.main-storage-ipc-test]
+            [eiskubrix.renderer-ui-test]))
 
 (defonce results-atom (atom []))
 (defonce current-var (atom nil))
@@ -98,4 +99,5 @@
                  'eiskubrix.smoke-test
                  'eiskubrix.shared-codec-test
                  'eiskubrix.shared-domain-test
-                 'eiskubrix.main-storage-ipc-test)))
+                 'eiskubrix.main-storage-ipc-test
+                 'eiskubrix.renderer-ui-test)))

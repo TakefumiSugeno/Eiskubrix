@@ -1,25 +1,92 @@
 (ns eiskubrix.renderer.core
-  (:require [replicant.dom :as r]))
+  "Renderer entry point: mounts Replicant UI, configures DOM event dispatch, and loads workspace."
+  (:require [eiskubrix.renderer.actions :as actions]
+            [eiskubrix.renderer.state :as state]
+            [eiskubrix.renderer.views.root :as root]
+            [replicant.dom :as r]))
 
-(defn root-view [status]
-  [:main {:class ["min-h-screen" "bg-obsidian" "text-zinc-50" "p-8"]}
-   [:h1 {:class ["text-xl" "font-semibold" "tracking-tight"]} "Eiskubrix"]
-   [:p {:id "ipc-status" :class ["text-sm" "text-zinc-400" "mt-2"]} status]])
+(defn- make-id []
+  (if (and (exists? js/crypto) (fn? (.-randomUUID js/crypto)))
+    (.randomUUID js/crypto)
+    (str (random-uuid))))
 
-(defn- format-err [err]
-  (or (when (and err (.-message ^js err)) (.-message ^js err))
-      (str err)))
+(defn- interpolate-action [dom-event action]
+  (let [target (when dom-event (.-target dom-event))]
+    (mapv (fn [item]
+            (case item
+              :event/target-value (when target (.-value target))
+              :event/target-checked (boolean (when target (.-checked target)))
+              item))
+          action)))
+
+(defn- prepare-dom-event! [app-atom dom-event action]
+  (if-not dom-event
+    action
+    (let [[op arg1] action
+          dt (.-dataTransfer dom-event)]
+      (case op
+        :kanban/drag-start
+        (when dt
+          (.setData dt "text/plain" (str arg1))
+          (set! (.-effectAllowed dt) "move"))
+
+        :kanban/drag-over
+        (do
+          (.preventDefault dom-event)
+          (when dt
+            (set! (.-dropEffect dt) "move")))
+
+        :kanban/drop
+        (do
+          (.preventDefault dom-event)
+          (.stopPropagation dom-event))
+
+        (:modal/submit-task :modal/submit-column :label-form/submit)
+        (.preventDefault dom-event)
+
+        nil)
+      (if (and (= :kanban/drop op)
+               (nil? (get-in @app-atom [:drag :task-id])))
+        (let [fallback-id (when dt (.getData dt "text/plain"))]
+          (if (and fallback-id (not= "" fallback-id))
+            [op (nth action 1 nil) (nth action 2 nil) fallback-id]
+            action))
+        action))))
+
+(defn- handle-dispatch! [app-atom env event-data actions]
+  (let [dom-event (:replicant/dom-event event-data)]
+    (doseq [raw-action actions
+            :when (vector? raw-action)]
+      (let [action (->> raw-action
+                        (interpolate-action dom-event)
+                        (prepare-dom-event! app-atom dom-event))]
+        (actions/dispatch! app-atom env action)))))
+
+(def ^:private required-api-methods
+  ["loadWorkspace" "saveWorkspace" "resetWorkspace" "openDataFolder"])
+
+(defn- valid-api? [^js api]
+  (and (some? api)
+       (every? #(fn? (aget api %)) required-api-methods)))
 
 (defn ^:export init! []
   (when-let [el (.getElementById js/document "app")]
-    (r/render el (root-view "Loading..."))
-    (let [^js api (.-eiskubrixApi js/window)]
-      (if (and api (fn? (.-ping api)))
-        (-> (.ping api)
-            (.then (fn [^js res]
-                     (if (and res (true? (.-ok res)) (string? (.-app res)))
-                       (r/render el (root-view (str "IPC OK: " (.-app res))))
-                       (r/render el (root-view "IPC ERR: invalid response")))))
-            (.catch (fn [err]
-                      (r/render el (root-view (str "IPC ERR: " (format-err err)))))))
-        (r/render el (root-view "IPC unavailable"))))))
+    (let [app-atom (atom (state/initial-state))
+          ^js api (.-eiskubrixApi js/window)
+          env {:api api
+               :id-fn make-id
+               :now-fn #(.toISOString (js/Date.))}]
+      (r/set-dispatch! (fn [event-data actions]
+                         (handle-dispatch! app-atom env event-data actions)))
+      (add-watch app-atom ::render
+                 (fn [_ _ _ next-state]
+                   (r/render el (root/render next-state))))
+      (r/render el (root/render @app-atom))
+      (if (valid-api? api)
+        (actions/load-workspace! app-atom env)
+        (swap! app-atom assoc
+               :phase :recovery
+               :recovery {:status :io-error
+                          :code "E_IPC_UNAVAILABLE"
+                          :message "window.eiskubrixApi required methods are unavailable"
+                          :data-path nil})))))
