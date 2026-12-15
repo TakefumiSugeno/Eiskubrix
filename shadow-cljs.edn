@@ -1,0 +1,37 @@
+{:source-paths
+ ["src/shared"
+  "src/main"
+  "src/renderer"
+  "test/unit"
+  "test/integration"
+  "test/runner"]
+
+ :maven {:local-repo ".m2/repository"}
+
+ :dependencies
+ [[no.cjohansen/replicant "2026.07.1"]
+  [datascript "1.8.1"]
+  [metosin/malli "0.20.3"]]
+
+ :builds
+ {:main
+  {:target :node-script
+   :output-to "dist/main/index.js"
+   :main eiskubrix.main.core/main
+   :compiler-options {:source-map true}}
+
+  :renderer
+  {:target :browser
+   :output-dir "dist/renderer/js"
+   :asset-path "./js"
+   :modules {:main {:init-fn eiskubrix.renderer.core/init!}}
+   :compiler-options {:optimizations :simple
+                      :source-map true}}
+
+  :test
+  {:target :node-script
+   :output-to "dist/test/tests.js"
+   :output-dir "dist/test/out"
+   :main eiskubrix.test-runner/main
+   :compiler-options {:source-map true
+                      :source-map-include-sources-content true}}}}

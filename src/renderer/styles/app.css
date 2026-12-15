@@ -1,0 +1,30 @@
+@import "tailwindcss";
+@source "../eiskubrix/renderer";
+@source "../index.html";
+
+@theme {
+  --color-obsidian: #09090b;
+  --color-axis-x: #f43f5e;
+  --color-axis-y: #22d3ee;
+  --color-axis-z: #a78bfa;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Hiragino Sans",
+    "Yu Gothic UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+input[type="date"] {
+  color-scheme: dark;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.75;
+}
